@@ -195,7 +195,7 @@ class LoginActivity : Activity() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val api = App.repo.api
+                    val api = App.repo.server
                     val auth = api.authenticate(user, pass)
                     val token = auth.accessToken
                     val uid = auth.user?.id

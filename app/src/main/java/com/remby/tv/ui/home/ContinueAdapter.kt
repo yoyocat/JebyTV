@@ -87,7 +87,7 @@ class ContinueAdapter(
         }
 
         fun bind(item: BaseItem, onClick: (BaseItem) -> Unit) {
-            val url = App.repo.client.thumbUrl(item)
+            val url = App.repo.server.thumbUrl(item)
             if (url != null) {
                 ivThumb.load(url) { crossfade(false) }
             } else {

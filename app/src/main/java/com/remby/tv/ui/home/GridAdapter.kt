@@ -87,7 +87,7 @@ class GridAdapter(
         }
 
         fun bind(item: BaseItem, title: String, onClick: (BaseItem) -> Unit) {
-            val url = App.repo.client.posterUrl(item)
+            val url = App.repo.server.posterUrl(item)
             if (url != null) {
                 ivPoster.load(url) { crossfade(false) }
             } else {

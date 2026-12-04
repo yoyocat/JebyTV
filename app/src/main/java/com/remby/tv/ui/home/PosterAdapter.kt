@@ -53,7 +53,7 @@ class PosterAdapter(
         }
 
         fun bind(item: BaseItem, onClick: (BaseItem) -> Unit) {
-            val url = App.repo.client.posterUrl(item)
+            val url = App.repo.server.posterUrl(item)
             if (url != null) {
                 ivPoster.load(url) { crossfade(false) }
             } else {

@@ -369,7 +369,7 @@ class PlayerActivity : Activity() {
                     return@launch
                 }
                 val info = withContext(Dispatchers.IO) {
-                    App.repo.api.playbackInfo(itemId, uid, startMs.msToTicks(), 20_000_000)
+                    App.repo.server.playbackInfo(itemId, uid, startMs.msToTicks(), 20_000_000)
                 }
                 playSessionId = info.playSessionId
                 val list = info.mediaSources.orEmpty()
@@ -402,7 +402,7 @@ class PlayerActivity : Activity() {
         }
         // 优先用服务端给的地址；这个面板不返回 DirectStreamUrl，那就按 remby 的拼法自己拼
         val url = src.directStreamUrl?.takeIf { it.isNotEmpty() }
-            ?: App.repo.client.streamUrl(
+            ?: App.repo.server.streamUrl(
                 itemId = itemId,
                 mediaSourceId = src.id ?: itemId,
                 container = src.container,
@@ -584,7 +584,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildMediaItem(src: MediaSource, url: String): MediaItem {
-        val builder = MediaItem.Builder().setUri(App.repo.client.absolute(url))
+        val builder = MediaItem.Builder().setUri(App.repo.server.absolute(url))
         // 显式指定容器：URL 尾巴带一堆 query，ExoPlayer 有时猜不出来
         val ext = src.container?.lowercase()?.takeIf { it.isNotEmpty() }
             ?: url.substringBefore('?').substringAfterLast('.', "").lowercase()
@@ -925,7 +925,7 @@ class PlayerActivity : Activity() {
         val src = currentSource() ?: return
         val pos = (player?.currentPosition ?: resumeMs).msToTicks()
         App.bgScope.launch {
-            runCatching { App.repo.api.reportStart(itemId, src.id, playSessionId, pos) }
+            runCatching { App.repo.server.reportStart(itemId, src.id, playSessionId, pos) }
         }
     }
 
@@ -934,7 +934,7 @@ class PlayerActivity : Activity() {
         val p = player ?: return
         val pos = p.currentPosition.coerceAtLeast(0L).msToTicks()
         App.bgScope.launch {
-            runCatching { App.repo.api.reportProgress(itemId, src.id, playSessionId, pos, paused) }
+            runCatching { App.repo.server.reportProgress(itemId, src.id, playSessionId, pos, paused) }
         }
     }
 
@@ -945,7 +945,7 @@ class PlayerActivity : Activity() {
 
         val src = currentSource() ?: return
         App.bgScope.launch {
-            runCatching { App.repo.api.reportStopped(itemId, src.id, playSessionId, pos.msToTicks()) }
+            runCatching { App.repo.server.reportStopped(itemId, src.id, playSessionId, pos.msToTicks()) }
         }
     }
 

@@ -1,8 +1,8 @@
 package com.remby.tv.data
 
 import android.os.SystemClock
-import com.remby.tv.api.EmbyApi
-import com.remby.tv.api.EmbyClient
+import com.remby.tv.api.server.EmbyAdapter
+import com.remby.tv.api.server.MediaServer
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.api.model.UserData
@@ -23,28 +23,28 @@ class Repo(private val session: Session) {
      * "首页明明加载过却还是空白"这种偶发问题。
      */
     @Volatile
-    private var cached: Pair<EmbyClient, EmbyApi>? = null
+    private var cached: EmbyAdapter? = null
 
-    private fun ensure(): Pair<EmbyClient, EmbyApi> = synchronized(this) {
+    private fun ensure(): EmbyAdapter = synchronized(this) {
         val c = cached
-        if (c != null && c.first.token == session.token &&
-            c.first.baseUrl == session.server &&
-            c.first.deviceId == session.deviceId
+        if (c != null && c.token == session.token &&
+            c.baseUrl == session.server &&
+            c.deviceId == session.deviceId
         ) {
             return c
         }
-        val client = EmbyClient(
+        val adapter = EmbyAdapter(
             baseUrl = session.server,
             token = session.token,
             deviceId = session.deviceId,
             deviceName = "remby",
         )
-        val api = EmbyApi(client)
-        return Pair(client, api).also { cached = it }
+        cached = adapter
+        adapter
     }
 
-    val client: EmbyClient get() = ensure().first
-    val api: EmbyApi get() = ensure().second
+    /** 上层统一通过这里访问服务端，不再依赖具体 Emby 实现 */
+    val server: MediaServer get() = ensure()
 
     fun invalidate() = synchronized(this) {
         cached = null
@@ -75,7 +75,7 @@ class Repo(private val session: Session) {
         if (!force && c != null && SystemClock.elapsedRealtime() - homeAt < homeTtlMs) return c
 
         val uid = session.userId ?: return HomeData(emptyList(), emptyList())
-        val api = this.api
+        val api = server
 
         // 两个请求并行发：面板 RTT 205ms，串着发首屏就白多等一个来回
         val (resume, recentResult) = coroutineScope {
@@ -136,7 +136,7 @@ class Repo(private val session: Session) {
 
     suspend fun loadItem(itemId: String): BaseItem {
         val uid = session.userId ?: throw IllegalStateException("未登录")
-        return api.item(uid, itemId)
+        return server.item(uid, itemId)
     }
 
     // ------------------------------------------------------------ 媒体库 / 分类
@@ -174,7 +174,7 @@ class Repo(private val session: Session) {
     suspend fun libraries(force: Boolean = false): List<BaseItem> {
         if (!force) cachedLibraries()?.let { return it }
         val uid = session.userId ?: return emptyList()
-        val all = api.views(uid)
+        val all = server.views(uid)
         // 音乐 / 电子书 / 照片这些这台电视放不了，别占着标签
         val list = all.filter { playableCollection(it.collectionType) }
         libCache = list
@@ -204,7 +204,7 @@ class Repo(private val session: Session) {
         filter: LibraryFilter = LibraryFilter(),
     ): QueryResult {
         val uid = session.userId ?: return QueryResult()
-        return api.items(
+        return server.items(
             userId = uid,
             parentId = parentId,
             includeTypes = includeTypes,
@@ -220,7 +220,7 @@ class Repo(private val session: Session) {
     /** 这个媒体库里有哪些类型。用来填"筛选 → 类型"那张表。 */
     suspend fun genres(parentId: String): List<String> {
         val uid = session.userId ?: return emptyList()
-        val raw = api.genres(uid, parentId)
+        val raw = server.genres(uid, parentId)
         // 这个库的类型是混着标的：中文 22 个（动作/喜剧/…）+ 零星几个英文残留
         // （Action / Crime / Adventure，每个只有一两条片子）。中文排前面，
         // 老人不用先翻过一堆看不懂的英文才找到"喜剧"。
@@ -232,7 +232,7 @@ class Repo(private val session: Session) {
 
     suspend fun search(term: String, startIndex: Int = 0, limit: Int = 60): QueryResult {
         val uid = session.userId ?: return QueryResult()
-        return api.items(
+        return server.items(
             userId = uid,
             parentId = null,
             includeTypes = "Movie,Series",
