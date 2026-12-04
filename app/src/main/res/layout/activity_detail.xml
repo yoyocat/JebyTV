@@ -4,6 +4,11 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
+    <!--
+      注意：这里不能关 clipChildren。海报用的是 centerCrop，drawable 的绘制区域
+      比 ImageView 本身大，靠父容器裁剪才只露出该露的部分；关掉就会糊到文字上。
+      播放按钮放大溢出的问题，只交给它自己那层（下面的纵向 LinearLayout）解决。
+    -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -23,6 +28,8 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingLeft="40dp"
             android:paddingTop="24dp"

@@ -2,15 +2,18 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:background="@color/bg"
+    android:clipChildren="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
-        android:paddingLeft="36dp"
+        android:paddingLeft="26dp"
         android:paddingTop="16dp"
-        android:paddingRight="36dp"
+        android:paddingRight="26dp"
         android:paddingBottom="12dp">
 
         <LinearLayout
@@ -51,23 +54,35 @@
             android:id="@+id/tvContinueTitle"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
+            android:layout_marginLeft="10dp"
             android:gravity="bottom"
             android:text="继续观看"
             android:textColor="@color/text_primary"
             android:textSize="21sp" />
 
+        <!--
+          这里的 10dp 内边距是给"聚焦放大"留的余量：
+          卡片聚焦时放大 1.05 倍，会向四周各溢出约 5dp。列表如果把子项裁在内容区里，
+          第一张卡片的上边和左边就会被切掉，只剩右边和下边（实测就是这样）。
+          clipToPadding=false 允许子项画进这块内边距，边框才完整。
+        -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvContinue"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="0.85"
+            android:clipChildren="false"
             android:clipToPadding="false"
-            android:orientation="horizontal" />
+            android:orientation="horizontal"
+            android:paddingLeft="10dp"
+            android:paddingTop="10dp"
+            android:paddingRight="10dp" />
 
         <TextView
             android:id="@+id/tvRecentTitle"
             android:layout_width="wrap_content"
             android:layout_height="32dp"
+            android:layout_marginLeft="10dp"
             android:gravity="bottom"
             android:text="最近添加"
             android:textColor="@color/text_primary"
@@ -78,8 +93,13 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1.15"
+            android:clipChildren="false"
             android:clipToPadding="false"
-            android:orientation="horizontal" />
+            android:orientation="horizontal"
+            android:paddingLeft="10dp"
+            android:paddingTop="10dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="10dp" />
 
     </LinearLayout>
 
