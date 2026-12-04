@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.player.Diagnostics
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.data.LibraryFilter
@@ -1472,14 +1473,12 @@ class HomeActivity : Activity() {
     // ------------------------------------------------------------ 设置
 
     private fun openSettings() {
-        val showAllLabel = if (App.session.showAll) "隐藏可能播不了的片" else "显示全部影片"
         val hidden = App.session.hiddenLibraryCount
         val tabLabel = if (hidden > 0) "顶部标签（已隐藏 $hidden 个）" else "顶部标签"
         val labels = arrayOf(
-            showAllLabel,
             "字幕：${App.session.subtitleModeLabel}",
             tabLabel,
-            "设备 ID：${App.session.deviceId}",
+            "高级设置",
             "重新登录",
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -1488,21 +1487,16 @@ class HomeActivity : Activity() {
                 dialog.dismiss()
                 when (which) {
                     0 -> {
-                        App.session.showAll = !App.session.showAll
-                        refreshAll()
-                    }
-
-                    1 -> {
                         // 自动 → 一直开 → 一直关 → 自动
                         App.session.subtitleMode = (App.session.subtitleMode + 1) % 3
                         toast("字幕：${App.session.subtitleModeLabel}")
                     }
 
-                    2 -> openTabVisibility()
+                    1 -> openTabVisibility()
 
-                    3 -> editDeviceId()
+                    2 -> openAdvancedSettings()
 
-                    4 -> {
+                    3 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1510,6 +1504,52 @@ class HomeActivity : Activity() {
                 }
             }
             .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    /** 技术类选项收进二级菜单，首页设置只留老人真正常用的几项 */
+    private fun openAdvancedSettings() {
+        val showAllLabel = if (App.session.showAll) "隐藏可能播不了的片" else "显示全部影片"
+        val labels = arrayOf(
+            showAllLabel,
+            "设备 ID：${App.session.deviceId}",
+            "运行信息",
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("高级设置")
+            .setItems(labels) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> {
+                        App.session.showAll = !App.session.showAll
+                        refreshAll()
+                    }
+                    1 -> editDeviceId()
+                    2 -> showDiagnostics()
+                }
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun showDiagnostics() {
+        val caps = App.capabilities
+        val profile = App.runtimeProfile
+        val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "未探测"
+        val text = buildString {
+            append("运行时档位：").append(profile.name).append('\n')
+            append("Android API：").append(caps.apiLevel).append('\n')
+            append("64 位：").append(caps.is64Bit).append('\n')
+            append("堆内存：").append(caps.memoryClassMb).append(" MB\n")
+            append("编解码器：").append(caps.videoCodecs.size + caps.audioCodecs.size).append('\n')
+            append("HDR：").append(caps.supportsHdr).append('\n')
+            append("链路探测：").append(link).append(" Mbps\n\n")
+            append(Diagnostics.dump())
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("运行信息")
+            .setMessage(text)
+            .setPositiveButton("关闭", null)
             .show()
     }
 
