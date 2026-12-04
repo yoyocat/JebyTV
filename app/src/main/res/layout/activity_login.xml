@@ -8,111 +8,166 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
-        android:orientation="vertical"
-        android:paddingLeft="120dp"
-        android:paddingRight="120dp">
+        android:orientation="horizontal"
+        android:paddingLeft="80dp"
+        android:paddingRight="80dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <!-- 左边：手输表单。遥控器输入是下策，但扫不了码时得有条活路 -->
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="RembyTV"
-            android:textColor="@color/accent"
-            android:textSize="44sp" />
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="8dp"
-            android:text="第一次使用填一下账号，以后开机直接进"
-            android:textColor="@color/text_secondary"
-            android:textSize="20sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="RembyTV"
+                android:textColor="@color/accent"
+                android:textSize="42sp" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="6dp"
-            android:text="选中哪一格，键盘自己会出来"
-            android:textColor="@color/text_dim"
-            android:textSize="17sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="8dp"
+                android:text="第一次使用填一下账号，以后开机直接进"
+                android:textColor="@color/text_secondary"
+                android:textSize="19sp" />
 
-        <EditText
-            android:id="@+id/etServer"
-            android:layout_width="760dp"
-            android:layout_height="64dp"
-            android:layout_marginTop="30dp"
-            android:background="@drawable/search_bg"
-            android:hint="服务器地址"
-            android:imeOptions="actionNext"
-            android:inputType="textUri"
-            android:paddingLeft="24dp"
-            android:paddingRight="24dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_dim"
-            android:textSize="24sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingTop="6dp"
+                android:text="选中哪一格，键盘自己会出来"
+                android:textColor="@color/text_dim"
+                android:textSize="16sp" />
 
-        <EditText
-            android:id="@+id/etUser"
-            android:layout_width="760dp"
-            android:layout_height="64dp"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/search_bg"
-            android:hint="用户名"
-            android:imeOptions="actionNext"
-            android:inputType="textVisiblePassword"
-            android:paddingLeft="24dp"
-            android:paddingRight="24dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_dim"
-            android:textSize="24sp" />
+            <EditText
+                android:id="@+id/etServer"
+                android:layout_width="match_parent"
+                android:layout_height="62dp"
+                android:layout_marginTop="26dp"
+                android:background="@drawable/search_bg"
+                android:hint="服务器地址"
+                android:imeOptions="actionNext"
+                android:inputType="textUri"
+                android:paddingLeft="24dp"
+                android:paddingRight="24dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_dim"
+                android:textSize="23sp" />
+
+            <EditText
+                android:id="@+id/etUser"
+                android:layout_width="match_parent"
+                android:layout_height="62dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/search_bg"
+                android:hint="用户名"
+                android:imeOptions="actionNext"
+                android:inputType="textVisiblePassword"
+                android:paddingLeft="24dp"
+                android:paddingRight="24dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_dim"
+                android:textSize="23sp" />
+
+            <!--
+                密码用 textVisiblePassword 而不是 textPassword，两个原因：
+                1. 中文输入法（电视上装的是搜狗）看到 textPassword 仍会走拼音，
+                   打个 wyy123 出来一串汉字；这个类型会让输入法直接进英文键盘。
+                2. 明文显示。遥控器一个键一个键敲，看不见自己打了什么就一定会打错。
+            -->
+            <EditText
+                android:id="@+id/etPass"
+                android:layout_width="match_parent"
+                android:layout_height="62dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/search_bg"
+                android:hint="密码"
+                android:imeOptions="actionDone"
+                android:inputType="textVisiblePassword"
+                android:paddingLeft="24dp"
+                android:paddingRight="24dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_dim"
+                android:textSize="23sp" />
+
+            <TextView
+                android:id="@+id/btnLogin"
+                android:layout_width="wrap_content"
+                android:layout_height="68dp"
+                android:layout_marginTop="26dp"
+                android:background="@drawable/btn_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="280dp"
+                android:paddingLeft="48dp"
+                android:paddingRight="48dp"
+                android:text="登录"
+                android:textColor="@color/btn_text"
+                android:textSize="25sp" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="19sp" />
+        </LinearLayout>
 
         <!--
-            密码用 textVisiblePassword 而不是 textPassword，两个原因：
-            1. 中文输入法（电视上装的是搜狗）看到 textPassword 仍会走拼音，
-               打个 wyy123 出来一串汉字；这个类型会让输入法直接进英文键盘。
-            2. 明文显示。遥控器一个键一个键敲，看不见自己打了什么就一定会打错，
-               家里电视也没别人看。
+          右边：手机扫码。
+          拿不到内网 IP、或者二维码生成失败时整块藏起来（代码里控制），
+          左边表单会自动变宽，不会留一个空框在那儿。
         -->
-        <EditText
-            android:id="@+id/etPass"
-            android:layout_width="760dp"
-            android:layout_height="64dp"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/search_bg"
-            android:hint="密码"
-            android:imeOptions="actionDone"
-            android:inputType="textVisiblePassword"
-            android:paddingLeft="24dp"
-            android:paddingRight="24dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_dim"
-            android:textSize="24sp" />
-
-        <TextView
-            android:id="@+id/btnLogin"
-            android:layout_width="wrap_content"
-            android:layout_height="72dp"
-            android:layout_marginTop="30dp"
-            android:background="@drawable/btn_bg"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:minWidth="300dp"
-            android:paddingLeft="48dp"
-            android:paddingRight="48dp"
-            android:text="登录"
-            android:textColor="@color/btn_text"
-            android:textSize="26sp" />
-
-        <TextView
-            android:id="@+id/tvStatus"
+        <LinearLayout
+            android:id="@+id/qrBlock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="20sp" />
+            android:layout_marginLeft="56dp"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ivQr"
+                android:layout_width="216dp"
+                android:layout_height="216dp"
+                android:background="@drawable/qr_card"
+                android:contentDescription="手机扫码填账号"
+                android:padding="10dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="手机扫码填账号"
+                android:textColor="@color/accent"
+                android:textSize="21sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="电视和手机要连同一个 WiFi"
+                android:textColor="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/tvQrUrl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
 
     </LinearLayout>
 

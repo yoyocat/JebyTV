@@ -2,11 +2,16 @@
 <!--
   网格卡片：比首页的 item_poster 小一号。
   首页一行只有 5~6 张、看着舒服；分类页要一眼扫过一屏，就得塞下更多。
+
+  底部 10dp 不能省：聚焦时卡片放大 1.06 倍，向下溢出约 6dp，
+  加上描边画在边界上还会往外多 2dp —— 没有这段间距，下一行的卡片会盖住底部黄边
+  （RecyclerView 按顺序绘制，后一行的卡片压在前一行上面）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_marginRight="12dp"
+    android:layout_marginBottom="10dp"
     android:background="@drawable/card_bg"
     android:clickable="true"
     android:focusable="true"
@@ -49,6 +54,6 @@
         android:maxLines="2"
         android:paddingTop="4dp"
         android:textColor="@color/text_primary"
-        android:textSize="13sp" />
+        android:textSize="15sp" />
 
 </LinearLayout>

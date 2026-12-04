@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -24,9 +25,12 @@ import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.data.Repo
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.net.LanBridge
 import com.remby.tv.ui.common.allowOverflow
 import com.remby.tv.ui.common.autoIme
+import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.qrBitmap
 import com.remby.tv.ui.common.showIme
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
@@ -79,6 +83,12 @@ class HomeActivity : Activity() {
 
         private const val TAB_HOME = "home"
         private const val TAB_SEARCH = "search"
+
+        /**
+         * 焦点停在媒体库标签上多久才真的切过去（见 scheduleTabSync）。
+         * 2 秒太久了，等得人以为没反应；700ms 已经够挡住"一路划过去"的连按。
+         */
+        private const val TAB_DWELL_MS = 700L
     }
 
     /** 一个分页列表的全部状态。切走再切回来直接复用，不用重头请求 */
@@ -118,8 +128,9 @@ class HomeActivity : Activity() {
 
     private lateinit var topBar: ViewGroup
     private lateinit var tvGreeting: TextView
-    private lateinit var tvSettings: TextView
     private lateinit var rvTabs: RecyclerView
+    private lateinit var menuPanel: ViewGroup
+    private lateinit var miSettings: TextView
     private lateinit var tvContinueTitle: TextView
     private lateinit var rvContinue: RecyclerView
     private lateinit var rvRecent: RecyclerView
@@ -130,10 +141,20 @@ class HomeActivity : Activity() {
     private lateinit var etSearch: EditText
     private lateinit var tvSearchHint: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var searchIdle: View
+    private lateinit var searchQrBlock: View
+    private lateinit var ivSearchQr: ImageView
+    private lateinit var tvSearchQrUrl: TextView
+
+    /** 搜索页的手机输入通道：进搜索页起服务，离开就关 */
+    private val searchBridge = LanBridge()
 
     private lateinit var tabAdapter: TabAdapter
     private var tabs: List<TabItem> = emptyList()
     private var currentTabIndex = 0
+
+    /** 焦点停在哪个标签上。菜单关掉之后要把焦点还回去 */
+    private var focusedTabIndex = 0
     private val drillStack = ArrayList<Drill>()
 
     private val pages = HashMap<String, PageState>()
@@ -156,6 +177,15 @@ class HomeActivity : Activity() {
     private var searchTerm = ""
     private var tabSwitchJob: Job? = null
 
+    /**
+     * 用户是不是真的在标签条上按过方向键。
+     *
+     * 启动那一帧，系统会把焦点自动给标签条的第一个格子（现在是"搜索"）。
+     * 那不是用户按的，拿它去切页面的话，一开机就停在搜索页上了。
+     * 只有按过 ←/→ 之后的焦点变化才算数。
+     */
+    private var tabStripTouched = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -174,6 +204,9 @@ class HomeActivity : Activity() {
 
         // 先用本地存的库列表把标签画出来（开机第一帧就有），再去后台刷
         buildTabs(App.repo.cachedLibraries().orEmpty())
+        // 标签条的第一个格子现在是"搜索"，系统会把焦点先丢给它。
+        // 当前页是首页，焦点也得摆在首页上，不然看着像停在搜索页。
+        focusTab(currentTabIndex)
         loadLibrariesFromServer()
 
         if (intent?.getBooleanExtra(EXTRA_CRASH_RESTART, false) == true) {
@@ -197,6 +230,25 @@ class HomeActivity : Activity() {
         } else {
             loadHome(force = false)
         }
+
+        // onPause 把端口关了，回来如果还停在搜索页的空状态，得重新起一个
+        // 并换一张新的二维码 —— 旧的那张端口已经不通了
+        if (currentTab.key == TAB_SEARCH && searchIdle.visibility == View.VISIBLE) {
+            ensureSearchQr()
+        }
+    }
+
+    /** 去详情页/播放器时把菜单收掉，回来别留一个孤零零的面板挂着 */
+    override fun onPause() {
+        if (topMenuShowing()) {
+            menuPanel.animate().cancel()
+            menuPanel.hide()
+            menuPanel.alpha = 1f
+            menuPanel.translationY = 0f
+        }
+        // 后台不留监听端口；回来时 showCurrentPage / onResume 会重新起
+        searchBridge.stop()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -205,13 +257,34 @@ class HomeActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // 下拉菜单开着，按键先归它：返回 / 上下都是"收起来"，
+        // 不然焦点会从菜单溜到下面的网格里，菜单还挂在那儿没人管
+        if (topMenuShowing()) {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                -> {
+                    hideTopMenu()
+                    true
+                }
+
+                // 只有一个条目，左右没有去处。吃掉，别让焦点溜出去
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                -> true
+
+                else -> super.onKeyDown(keyCode, event)
+            }
+        }
+
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // 进了合集/剧集里 → 先退一层
             if (popDrill()) return true
             // 在分类/搜索页 → 回首页，而不是直接退出应用
             if (currentTab.key != TAB_HOME) {
-                switchTab(0)
-                focusTab(0)
+                switchTab(homeTabIndex())
+                focusTab(homeTabIndex())
                 return true
             }
             val now = System.currentTimeMillis()
@@ -223,7 +296,23 @@ class HomeActivity : Activity() {
             }
             return true
         }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_UP && handleUpFromContent()) return true
+
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            // 在标签条上按 ←/→ 才算"用户真的在挑标签"。
+            // 系统开机时自动落在第一个格子上的那次焦点变化不算。
+            val f = currentFocus
+            if (f != null && isInside(f, rvTabs)) tabStripTouched = true
+        }
+
+        if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            // 焦点已经在标签条上了，再按 ↑ 就掉菜单下来
+            val f = currentFocus
+            if (f != null && isInside(f, rvTabs)) {
+                showTopMenu()
+                return true
+            }
+            if (handleUpFromContent()) return true
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -272,8 +361,9 @@ class HomeActivity : Activity() {
     private fun bindViews() {
         topBar = findViewById(R.id.topBar)
         tvGreeting = findViewById(R.id.tvGreeting)
-        tvSettings = findViewById(R.id.tvSettings)
         rvTabs = findViewById(R.id.rvTabs)
+        menuPanel = findViewById(R.id.menuPanel)
+        miSettings = findViewById(R.id.miSettings)
         tvContinueTitle = findViewById(R.id.tvContinueTitle)
         rvContinue = findViewById(R.id.rvContinue)
         rvRecent = findViewById(R.id.rvRecent)
@@ -284,6 +374,10 @@ class HomeActivity : Activity() {
         etSearch = findViewById(R.id.etSearch)
         tvSearchHint = findViewById(R.id.tvSearchHint)
         tvStatus = findViewById(R.id.tvStatus)
+        searchIdle = findViewById(R.id.searchIdle)
+        searchQrBlock = findViewById(R.id.searchQrBlock)
+        ivSearchQr = findViewById(R.id.ivSearchQr)
+        tvSearchQrUrl = findViewById(R.id.tvSearchQrUrl)
     }
 
     private fun setupHome() {
@@ -334,7 +428,7 @@ class HomeActivity : Activity() {
                 if (term.isEmpty()) {
                     resetSearch()
                     searchAdapter.clear()
-                    showStatus("输入片名，拼音也行\n打完字按【返回】收起键盘，再选片")
+                    showSearchIdle()
                     return
                 }
                 etSearch.postDelayed(searchTick, SEARCH_DEBOUNCE)
@@ -357,6 +451,22 @@ class HomeActivity : Activity() {
 
         // 遥控器选中搜索框不会自动弹键盘，得自己叫一下
         etSearch.autoIme()
+
+        // 手机扫码输入片名。★ 回调在后台线程，改 UI 必须切回主线程
+        searchBridge.onSubmit = { form ->
+            runOnUiThread {
+                val q = form["q"].orEmpty().trim()
+                if (q.isNotEmpty() && currentTab.key == TAB_SEARCH) {
+                    etSearch.setText(q)
+                    etSearch.setSelection(q.length)
+                    // setText 已经触发过 TextWatcher 排了一次防抖，这里撤掉，只留下面这一次
+                    etSearch.removeCallbacks(searchTick)
+                    hideSearchIdle()
+                    startSearch(q)
+                    toast("手机发来的片名：$q")
+                }
+            }
+        }
     }
 
     /** 打字防抖：老人一个字一个字按，每按一下都发请求会白跑十几次 */
@@ -365,9 +475,47 @@ class HomeActivity : Activity() {
         if (term.isNotEmpty()) startSearch(term)
     }
 
+    // ------------------------------------------------------------ 搜索页：手机扫码
+
+    private fun showSearchIdle() {
+        hideStatus()
+        ensureSearchQr()
+        searchIdle.show()
+    }
+
+    private fun hideSearchIdle() {
+        if (searchIdle.visibility != View.GONE) searchIdle.hide()
+    }
+
+    /**
+     * 进搜索页才起服务，走了就关 —— 一个只用来收片名的端口没必要一直开着。
+     * 已经在跑就直接复用，别每切一次标签换一个二维码。
+     */
+    private fun ensureSearchQr() {
+        if (searchBridge.active && searchBridge.mode == LanBridge.Mode.SEARCH) {
+            if (searchQrBlock.visibility == View.VISIBLE) return
+        } else {
+            searchBridge.start(LanBridge.Mode.SEARCH)
+        }
+
+        val url = searchBridge.url
+        val bmp = if (url != null) qrBitmap(url, dp(134)) else null
+        if (bmp == null) {
+            // 没有可用内网地址：藏掉二维码那块，提示文字还在，手输照样能用
+            searchQrBlock.hide()
+            return
+        }
+        ivSearchQr.setImageBitmap(bmp)
+        tvSearchQrUrl.text = url
+        searchQrBlock.show()
+    }
+
     private fun setupTabs() {
         tabAdapter = TabAdapter(
-            onFocus = { scheduleTabSync() },
+            onFocus = {
+                focusedTabIndex = it
+                scheduleTabSync()
+            },
             onClick = { switchTab(it) },
         )
         rvTabs.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -375,9 +523,41 @@ class HomeActivity : Activity() {
         rvTabs.itemAnimator = null
         rvTabs.isFocusable = false
 
-        tvSettings.tvFocusScale(1.05f)
-        tvSettings.setOnClickListener { openSettings() }
+        miSettings.setOnClickListener {
+            hideTopMenu()
+            openSettings()
+        }
     }
+
+    // ------------------------------------------------------------ 顶栏下拉菜单
+
+    /**
+     * 设置不常用，不该在顶栏占一个格子 —— 占着还会被滚动的标签压住。
+     * 改成焦点在标签条上时按 ↑ 掉下来，标签条那一行就能整条留给媒体库。
+     */
+    private fun showTopMenu() {
+        if (menuPanel.visibility == View.VISIBLE) return
+        menuPanel.alpha = 0f
+        menuPanel.translationY = -dp(10).toFloat()
+        menuPanel.show()
+        menuPanel.animate().alpha(1f).translationY(0f).setDuration(130L).start()
+        // 面板刚从 gone 变 visible，这一帧还没测量，requestFocus 可能落空。
+        // 落空的话屏幕上就没有任何焦点，遥控器按什么都没反应 —— 必须补一次。
+        if (!miSettings.requestFocus()) {
+            miSettings.post { miSettings.requestFocus() }
+        }
+    }
+
+    private fun hideTopMenu() {
+        if (menuPanel.visibility != View.VISIBLE) return
+        menuPanel.animate().cancel()
+        menuPanel.hide()
+        menuPanel.alpha = 1f
+        menuPanel.translationY = 0f
+        focusTab(focusedTabIndex)
+    }
+
+    private fun topMenuShowing(): Boolean = menuPanel.visibility == View.VISIBLE
 
     /**
      * 焦点在标签条上移动时同步页面。
@@ -385,11 +565,17 @@ class HomeActivity : Activity() {
      * 必须 post 一帧：焦点回调可能发生在布局过程中，这时候改适配器
      * 会撞上 RecyclerView 的 "Cannot call this method while computing a layout"。
      *
-     * 再压 160ms：这台服务器有 12 个库，按住 → 划过 5 个标签就发 5 次请求，
-     * 每个请求 60 条带流信息的 JSON。停稳了再取。
+     * 媒体库标签要停 [TAB_DWELL_MS] 才发请求。原来只压 160ms，但老人从"电影"
+     * 划到"纪录片"往往要连按五六下，每一格都发一次请求、每次 60 条带流信息的
+     * JSON，一路按过去就是五六次白跑，电视还会卡一下。
+     *
+     * 首页 / 搜索是本地页，不花什么钱，还是立刻切 —— 让它们也跟着等 2 秒
+     * 只会让人觉得"按了没反应"。
      */
     private fun scheduleTabSync() {
         rvTabs.post {
+            // 开机自动落到第一个格子上的那次不算数
+            if (!tabStripTouched) return@post
             val f = currentFocus ?: return@post
             val idx = rvTabs.getChildAdapterPosition(f)
             if (idx < 0) return@post
@@ -398,8 +584,9 @@ class HomeActivity : Activity() {
                 return@post
             }
             tabSwitchJob?.cancel()
+            val dwell = if (tabs.getOrNull(idx)?.isLibrary == true) TAB_DWELL_MS else 0L
             tabSwitchJob = scope.launch {
-                delay(160)
+                if (dwell > 0L) delay(dwell)
                 switchTab(idx)
             }
         }
@@ -409,14 +596,22 @@ class HomeActivity : Activity() {
         if (index !in tabs.indices) return
         tabSwitchJob?.cancel()
         if (index == currentTabIndex && drillStack.isEmpty()) return
+        // 焦点原来在标签条上，切完还得还回去。
+        // 否则页面一换、网格一显示，焦点就掉进海报里了 ——
+        // 用户本来是想"再往右看看下一个标签"，结果右键变成在网格里挪，彻底走不动。
+        val keepTabFocus = currentFocus?.let { isInside(it, rvTabs) } == true
         currentTabIndex = index
         drillStack.clear()
         tabAdapter.setSelected(index)
         showCurrentPage()
+        if (keepTabFocus) focusTab(index)
     }
 
     private fun focusTab(index: Int) {
         if (index !in tabs.indices) return
+        // 每次把焦点摆进标签条，都先按"没按过方向键"算 ——
+        // 摆进去这个动作本身不是用户在挑标签，别拿它切页面
+        tabStripTouched = false
         rvTabs.post {
             rvTabs.scrollToPosition(index)
             rvTabs.post {
@@ -434,8 +629,16 @@ class HomeActivity : Activity() {
      */
     private fun setupToolbarDim() {
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-            val inBar = newFocus != null && isInside(newFocus, topBar)
+            // 下拉菜单算工具条的一部分：菜单是从这条上掉下来的，
+            // 焦点进了菜单就把整条淡下去，看着像两块互不相干的东西
+            val inBar = newFocus != null &&
+                (isInside(newFocus, topBar) || isInside(newFocus, menuPanel))
             setBarDim(!inBar)
+
+            // 焦点离开标签条（按 ↓ 进了内容区、或者开了设置菜单）就别再等了。
+            // 否则用户已经在看海报了，两秒后页面在脚下被换掉，焦点还会被重置 ——
+            // 按了 ↓ 却没动、结果画面自己变了，比"没反应"更让人懵。
+            if (newFocus == null || !isInside(newFocus, rvTabs)) tabSwitchJob?.cancel()
         }
     }
 
@@ -462,10 +665,10 @@ class HomeActivity : Activity() {
 
     private fun buildTabs(libs: List<BaseItem>) {
         val list = ArrayList<TabItem>()
-        // 首页和搜索固定在左边 —— 这台服务器有 12 个库，标签条要横向滚，
-        // 把搜索甩到最右边等于藏起来了，找不到片子的时候正是最需要它的时候。
-        list.add(TabItem(TAB_HOME, "首页", null, ""))
+        // 搜索排最左：原来最左边是一句"下午好"，白占 260dp，标签条本来就不够宽。
+        // 撤掉问候语，位置让给搜索 —— 找不到片子的时候正是最需要它的时候。
         list.add(TabItem(TAB_SEARCH, "搜索", null, ""))
+        list.add(TabItem(TAB_HOME, "首页", null, ""))
         for (l in libs) {
             // 设置里勾掉的库不上标签条
             if (App.session.isLibraryHidden(l.id)) continue
@@ -480,13 +683,16 @@ class HomeActivity : Activity() {
         var idx = list.indexOfFirst { it.key == keepKey }
         if (idx < 0) {
             // 当前这一页被藏掉了 —— 退回首页，别留在一个不存在的页面上
-            idx = 0
+            idx = homeTabIndex()
             drillStack.clear()
         }
         currentTabIndex = idx
         tabAdapter.submit(list, idx)
         showCurrentPage()
     }
+
+    /** 首页在标签条里的位置。搜索挪到最左之后，首页不再是 0，别再写死。 */
+    private fun homeTabIndex(): Int = tabs.indexOfFirst { it.key == TAB_HOME }.coerceAtLeast(0)
 
     /**
      * 库里该取什么类型。实测这个面板每个库都是"纯"的：
@@ -521,7 +727,20 @@ class HomeActivity : Activity() {
 
     private fun showCurrentPage() {
         val drill = drillStack.lastOrNull()
-        tvGreeting.text = drill?.let { "‹ ${it.title}" } ?: greeting()
+        // 问候语撤了（位置让给"搜索"）。这个 TextView 只在下钻进合集/剧集时
+        // 当面包屑用 —— 老人在一堆海报里，得知道自己是点进了哪一部。
+        if (drill != null) {
+            tvGreeting.text = "‹ ${drill.title}"
+            tvGreeting.show()
+        } else {
+            tvGreeting.hide()
+        }
+
+        // 只有停在搜索页时才留着那个收片名的端口
+        if (drill != null || currentTab.key != TAB_SEARCH) {
+            searchBridge.stop()
+            hideSearchIdle()
+        }
 
         if (drill == null) {
             when (currentTab.key) {
@@ -539,9 +758,10 @@ class HomeActivity : Activity() {
                     rvGrid.hide()
                     pageSearch.show()
                     if (searchAdapter.isEmpty()) {
-                        showStatus("输入片名，拼音也行\n打完字按【返回】收起键盘，再选片")
+                        showSearchIdle()
                     } else {
                         hideStatus()
+                        hideSearchIdle()
                     }
                     return
                 }
@@ -575,6 +795,9 @@ class HomeActivity : Activity() {
         if (st.items.isEmpty() && !st.done) {
             gridAdapter.clear()
             if (switched) rvGrid.scrollToPosition(0)
+            // 先给一句"正在加载"：清空适配器之后屏幕上什么都没有，
+            // 老人会以为按坏了，接着乱按一通
+            showStatus("正在加载…")
             loadGrid(spec, reset = true)
         } else {
             gridAdapter.submit(st.items)
@@ -693,6 +916,7 @@ class HomeActivity : Activity() {
         searchTerm = term
         searchAdapter.clear()
         tvSearchHint.hide()
+        hideSearchIdle()
         loadSearchPage(reset = true)
     }
 
@@ -1040,16 +1264,6 @@ class HomeActivity : Activity() {
     }
 
     // ------------------------------------------------------------ 杂项
-
-    private fun greeting(): String {
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return when {
-            hour < 6 -> "夜深了"
-            hour < 12 -> "早上好"
-            hour < 18 -> "下午好"
-            else -> "晚上好"
-        }
-    }
 
     private fun friendly(e: Throwable): String = when {
         e is EmbyException && e.isDeviceRejected ->

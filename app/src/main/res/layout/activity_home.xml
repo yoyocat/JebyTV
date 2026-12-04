@@ -17,14 +17,21 @@
         android:paddingBottom="12dp">
 
         <!--
-          顶部工具条：问候语 + 分页 + 设置。
-          内容区拿到焦点时整条淡到 50%，回到工具条再亮起来 ——
+          顶部工具条：分页。内容区拿到焦点时整条淡到 50%，回到工具条再亮起来 ——
           既不挡内容，也不用担心"藏起来之后焦点掉哪儿去了"。
+
+          原来最左边还有一句"下午好"，占了 260dp —— 这条服务器有 12 个库，
+          标签条本来就不够用。问候语撤掉，位置让给"搜索"（找不到片子的时候
+          正是最需要它的时候，不该藏在最右边）。
+
+          tvGreeting 没删干净：进了合集/剧集里还要靠它显示"‹ 合集名"当面包屑，
+          所以默认 GONE，只有下钻时才出现。
         -->
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
             android:layout_height="48dp"
+            android:animateLayoutChanges="true"
             android:clipChildren="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -33,41 +40,33 @@
                 android:id="@+id/tvGreeting"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginRight="22dp"
+                android:layout_marginRight="16dp"
                 android:ellipsize="end"
                 android:maxWidth="260dp"
                 android:maxLines="1"
                 android:textColor="@color/text_primary"
-                android:textSize="24sp" />
+                android:textSize="22sp"
+                android:visibility="gone" />
 
             <!--
               分页标签由服务器的媒体库生成，数量不定（这台服务器有 12 个库），
               一条塞不下，所以用横向列表：焦点移出右边时自己滚过去。
+
+              设置不放在这一行 —— 它不常用，却要占掉一个标签的位置，
+              而且标签条滚动时最后一个标签会画到自己容器外面，压到按钮上。
+              改成焦点在标签条上时按 ↑ 掉下一个菜单（menuPanel），这一行就全留给标签。
             -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvTabs"
                 android:layout_width="0dp"
                 android:layout_height="40dp"
                 android:layout_weight="1"
+                android:clipChildren="true"
                 android:clipToPadding="false"
                 android:focusable="false"
                 android:overScrollMode="never"
                 android:paddingLeft="2dp"
-                android:paddingRight="8dp" />
-
-            <TextView
-                android:id="@+id/tvSettings"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:background="@drawable/btn_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:paddingLeft="18dp"
-                android:paddingRight="18dp"
-                android:text="设置"
-                android:textColor="@color/btn_text"
-                android:textSize="17sp" />
+                android:paddingRight="2dp" />
         </LinearLayout>
 
         <FrameLayout
@@ -99,18 +98,22 @@
                 <!--
                   10dp 内边距是给"聚焦放大"留的余量：卡片放大 1.05 倍会向四周各溢出约 5dp，
                   clipToPadding=false 让子项能画进这块余量，第一张卡片的边框才不会被裁掉。
+
+                  高度用 wrap_content，不用权重：「继续观看」的卡片高度是固定的
+                  （缩略图 118dp + 一行标题），它要多少给多少，
+                  剩下的全归下面的「最近添加」—— 那边是两行标题，最容易被挤掉。
                 -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvContinue"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="0.85"
+                    android:layout_height="wrap_content"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:orientation="horizontal"
                     android:paddingLeft="10dp"
                     android:paddingTop="8dp"
-                    android:paddingRight="10dp" />
+                    android:paddingRight="10dp"
+                    android:paddingBottom="6dp" />
 
                 <TextView
                     android:id="@+id/tvRecentTitle"
@@ -122,18 +125,19 @@
                     android:textColor="@color/text_primary"
                     android:textSize="20sp" />
 
+                <!-- 剩下的高度全给它：卡片是两行标题，比上面那行高 -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvRecent"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1.15"
+                    android:layout_weight="1"
                     android:clipChildren="false"
                     android:clipToPadding="false"
                     android:orientation="horizontal"
                     android:paddingLeft="10dp"
-                    android:paddingTop="8dp"
+                    android:paddingTop="6dp"
                     android:paddingRight="10dp"
-                    android:paddingBottom="8dp" />
+                    android:paddingBottom="6dp" />
             </LinearLayout>
 
             <!-- 电影 / 剧集 / 动漫 共用这一个网格 -->
@@ -205,6 +209,84 @@
                     android:paddingBottom="8dp" />
             </LinearLayout>
 
+            <!--
+              搜索页还没输入时的提示 + 手机扫码入口。
+              和 tvStatus 二选一显示（都居中，同时开会叠在一起）。
+            -->
+            <LinearLayout
+                android:id="@+id/searchIdle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="输入片名，拼音也行"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="打完字按【返回】收起键盘，再选片"
+                    android:textColor="@color/text_dim"
+                    android:textSize="17sp" />
+
+                <LinearLayout
+                    android:id="@+id/searchQrBlock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="22dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/ivSearchQr"
+                        android:layout_width="150dp"
+                        android:layout_height="150dp"
+                        android:background="@drawable/qr_card"
+                        android:contentDescription="手机扫码输入片名"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="18dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="手机扫码输入片名"
+                            android:textColor="@color/accent"
+                            android:textSize="20sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:text="电视和手机要连同一个 WiFi"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/tvSearchQrUrl"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:textColor="@color/text_dim"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/tvStatus"
                 android:layout_width="wrap_content"
@@ -217,5 +299,37 @@
                 android:textSize="22sp"
                 android:visibility="gone" />
         </FrameLayout>
+    </LinearLayout>
+
+    <!--
+      顶栏下拉菜单。焦点在标签条上时按 ↑ 掉下来，里面放不常用的东西（现在只有设置）。
+      放在根 FrameLayout 的最后一个，所以画在最上层；背景必须是不透明的，
+      否则下面的标签会透上来（之前设置按钮半透明就是这个下场）。
+    -->
+    <LinearLayout
+        android:id="@+id/menuPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|right"
+        android:layout_marginTop="66dp"
+        android:layout_marginRight="26dp"
+        android:background="@drawable/menu_panel_bg"
+        android:orientation="vertical"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/miSettings"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:background="@drawable/tab_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:text="设置"
+            android:textColor="@color/menu_item_text"
+            android:textSize="20sp" />
     </LinearLayout>
 </FrameLayout>

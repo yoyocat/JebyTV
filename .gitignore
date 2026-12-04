@@ -26,6 +26,8 @@ tools/probe*.ps1
 tools/dl*.ps1
 tools/token.txt
 tools/testurls.txt
+# curl 拿到的 access token / 用户 id 也属于这类，别进版本库
+tools/*.txt
 
 # ---- 构建/工具产生的临时文件 ----
 .kotlin/

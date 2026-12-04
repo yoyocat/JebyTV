@@ -82,7 +82,7 @@ class Repo(private val session: Session) {
                 .filter { showAll || SourcePicker.likelyPlayable(it) }
                 .take(12),
             recent = recent
-                .filter { it.isPlayableType }
+                .filter { it.isBrowsableType }
                 .filter { showAll || SourcePicker.likelyPlayable(it) }
                 .filterNot { resumeIds.contains(it.id) }
                 .take(60),

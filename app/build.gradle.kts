@@ -56,4 +56,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("io.coil-kt:coil:2.7.0")
+
+    // 二维码生成（手机扫码填账号 / 片名）。纯 Java，不依赖 Android，
+    // 所以直接放 libs/ 里当本地 jar，不走远程仓库 —— 构建可以离线跑
+    implementation(files("libs/core-3.4.1.jar"))
 }

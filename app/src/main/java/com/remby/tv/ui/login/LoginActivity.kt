@@ -4,14 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.net.LanBridge
 import com.remby.tv.ui.common.autoIme
+import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.qrBitmap
 import com.remby.tv.ui.common.show
+import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.home.HomeActivity
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +35,13 @@ class LoginActivity : Activity() {
     private lateinit var etPass: EditText
     private lateinit var btnLogin: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var qrBlock: View
+    private lateinit var ivQr: ImageView
+    private lateinit var tvQrUrl: TextView
+
+    /** 手机扫码那条路：电视上起个小服务，等手机把账号发过来 */
+    private val bridge = LanBridge()
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +52,9 @@ class LoginActivity : Activity() {
         etPass = findViewById(R.id.etPass)
         btnLogin = findViewById(R.id.btnLogin)
         tvStatus = findViewById(R.id.tvStatus)
+        qrBlock = findViewById(R.id.qrBlock)
+        ivQr = findViewById(R.id.ivQr)
+        tvQrUrl = findViewById(R.id.tvQrUrl)
 
         etServer.setText(App.session.server)
         etUser.setText(App.session.userName.orEmpty())
@@ -61,6 +77,63 @@ class LoginActivity : Activity() {
             etPass.text.isEmpty() && etUser.text.isNotEmpty() -> etPass.requestFocus()
             else -> etUser.requestFocus()
         }
+
+        setupQrBridge()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startQr()
+    }
+
+    override fun onPause() {
+        // 离开这个页面就把服务关掉，别让它在后台一直开着
+        bridge.stop()
+        super.onPause()
+    }
+
+    // ------------------------------------------------------------ 手机扫码
+
+    private fun setupQrBridge() {
+        bridge.onSubmit = { form ->
+            // ★ 回调在后台线程，改 UI 必须切回来
+            runOnUiThread {
+                val s = form["server"].orEmpty().trim()
+                val u = form["user"].orEmpty().trim()
+                val p = form["pass"].orEmpty()
+
+                if (s.isNotEmpty()) etServer.setText(normalizeServer(s))
+                if (u.isNotEmpty()) etUser.setText(u)
+                if (p.isNotEmpty()) etPass.setText(p)
+
+                if (busy) {
+                    // 电视这边正在登录，手机上又发了一次，忽略就好
+                    setStatus("正在登录…")
+                } else {
+                    // 二维码不藏起来：密码错了还要能再扫一次，
+                    // 而且藏掉之后左边表单会突然变宽，看着像界面跳了一下
+                    toast("手机上填的账号已同步，正在登录")
+                    doLogin()
+                }
+            }
+        }
+    }
+
+    private fun startQr() {
+        val ok = bridge.start(
+            LanBridge.Mode.LOGIN,
+            prefillServer = normalizeServer(etServer.text.toString()),
+        )
+        val url = bridge.url
+        val bmp = if (ok && url != null) qrBitmap(url, dp(196)) else null
+        if (bmp == null) {
+            // 拿不到内网 IP（没连网 / 只有虚拟网卡）就整块藏掉，表单自己会变宽
+            qrBlock.hide()
+            return
+        }
+        ivQr.setImageBitmap(bmp)
+        tvQrUrl.text = url
+        qrBlock.show()
     }
 
     override fun onDestroy() {
@@ -142,9 +215,10 @@ class LoginActivity : Activity() {
         finish()
     }
 
-    private fun setBusy(busy: Boolean, text: String) {
-        btnLogin.isEnabled = !busy
-        btnLogin.alpha = if (busy) 0.5f else 1f
+    private fun setBusy(value: Boolean, text: String) {
+        busy = value
+        btnLogin.isEnabled = !value
+        btnLogin.alpha = if (value) 0.5f else 1f
         setStatus(text)
     }
 

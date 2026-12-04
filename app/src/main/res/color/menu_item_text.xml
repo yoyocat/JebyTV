@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 下拉菜单条目：聚焦 = 黄底黑字（和标签一致），平时是亮的白字 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="#FF141414" />
+    <item android:color="@color/text_primary" />
+</selector>

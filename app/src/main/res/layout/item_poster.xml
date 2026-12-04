@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  首页海报卡（最近添加用）。
+
+  尺寸和 activity_home 里那两行的权重是绑在一起的：
+  「继续观看」用 wrap_content 吃掉自己需要的高度，剩下的才归「最近添加」。
+  所以这张卡每长高 1dp，标题的第二行就可能被挤掉 —— 改这里要回去算一遍总高度。
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
@@ -7,11 +14,11 @@
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
-    android:padding="5dp">
+    android:padding="4dp">
 
     <FrameLayout
-        android:layout_width="118dp"
-        android:layout_height="177dp">
+        android:layout_width="110dp"
+        android:layout_height="165dp">
 
         <ImageView
             android:id="@+id/ivPoster"
@@ -39,11 +46,11 @@
 
     <TextView
         android:id="@+id/tvName"
-        android:layout_width="118dp"
+        android:layout_width="110dp"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="2"
-        android:paddingTop="5dp"
+        android:paddingTop="4dp"
         android:textColor="@color/text_primary"
         android:textSize="15sp" />
 

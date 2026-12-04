@@ -46,6 +46,19 @@ data class BaseItem(
             else -> false
         }
 
+    /**
+     * 能不能摆成一张卡片给用户点。
+     *
+     * 比 [isPlayableType] 宽：**整部剧（Series）本身不能直接播，但点进去看分集是正常的**。
+     * `/Items/Latest` 返回的恰恰是"一部剧一条"，拿 isPlayableType 去筛会把剧集全灭掉 ——
+     * 首页"最近添加"只剩零星几部电影，看着像坏了。
+     */
+    val isBrowsableType: Boolean
+        get() = isPlayableType || when (type.lowercase()) {
+            "series", "boxset", "folder" -> true
+            else -> false
+        }
+
     /** 卡片上显示的名字：剧集要带上剧名，否则老人只看到"第 3 集" */
     val displayName: String
         get() = if (isEpisode && !seriesName.isNullOrBlank()) {
