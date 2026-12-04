@@ -34,6 +34,7 @@ import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.capability.LinkProbe
 import com.remby.tv.player.Diagnostics
 import com.remby.tv.player.FailureClassifier
 import com.remby.tv.player.FailureKind
@@ -379,6 +380,13 @@ class PlayerActivity : Activity() {
                     ?.let { id -> list.indexOfFirst { it.id == id } }
                     ?.takeIf { it >= 0 } ?: 0
                 softLevel = 0
+                runCatching {
+                    val probeSrc = list[sourceIndex]
+                    val result = withContext(Dispatchers.IO) {
+                        LinkProbe.probe(sourceUrl(probeSrc), App.session.token)
+                    }
+                    if (result.usable) App.linkMbps = result.throughputMbps
+                }
                 attempts = PlaybackPolicy.plan(list.size, sourceIndex)
                 attemptIndex = 0
                 startSource()
@@ -397,15 +405,7 @@ class PlayerActivity : Activity() {
             showError("这部片子暂时播不了\n换一部试试吧")
             return
         }
-        // 优先用服务端给的地址；这个面板不返回 DirectStreamUrl，那就按 remby 的拼法自己拼
-        val url = src.directStreamUrl?.takeIf { it.isNotEmpty() }
-            ?: App.repo.server.streamUrl(
-                itemId = itemId,
-                mediaSourceId = src.id ?: itemId,
-                container = src.container,
-                playSessionId = playSessionId,
-                token = App.session.token,
-            )
+        val url = sourceUrl(src)
         if (url.isEmpty()) {
             escalate("没有播放地址")
             return
@@ -435,14 +435,17 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
+        val profile = App.runtimeProfile
+        val link = App.linkMbps
+        val lowBandwidth = link != null && link < 8.0
         val config = Media3Config(
             softwareOnly = softLevel > 0,
             videoNeedsFfmpeg = SourcePicker.videoNeedsFfmpeg(src.videoStream),
             audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
                 SourcePicker.preferredAudioStream(src)?.codec,
             ),
-            bufferMinMs = App.runtimeProfile.bufferMinMs,
-            bufferMaxMs = App.runtimeProfile.bufferMaxMs,
+            bufferMinMs = if (lowBandwidth) 10_000 else profile.bufferMinMs,
+            bufferMaxMs = if (lowBandwidth) 20_000 else profile.bufferMaxMs,
             token = App.session.token,
         )
         val newEngine = Media3Engine(this, config)
@@ -507,6 +510,17 @@ class PlayerActivity : Activity() {
         })
         return newEngine
     }
+
+    /** 服务端直链优先，拿不到时按服务端适配器约定构造 */
+    private fun sourceUrl(src: MediaSource): String =
+        src.directStreamUrl?.takeIf { it.isNotEmpty() }
+            ?: App.repo.server.streamUrl(
+                itemId = itemId,
+                mediaSourceId = src.id.ifEmpty { itemId },
+                container = src.container,
+                playSessionId = playSessionId,
+                token = App.session.token,
+            )
 
     private fun buildMediaItem(src: MediaSource, url: String): MediaItem {
         val builder = MediaItem.Builder().setUri(App.repo.server.absolute(url))

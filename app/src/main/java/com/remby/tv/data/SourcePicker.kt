@@ -31,7 +31,7 @@ object SourcePicker {
      *   4. 音轨（21% 是 DTS，必须软解，软解有 CPU 代价）
      *   5. 码率（超过 12Mbps 开始扣分，20Mbps 是实测天花板）
      */
-    fun score(src: MediaSource, runtimeTicks: Long): Int {
+    fun score(src: MediaSource, runtimeTicks: Long, linkMbps: Double? = null): Int {
         val streams = src.mediaStreams
         if (streams.isNullOrEmpty()) return -200          // 没探测到流信息，最后再考虑
 
@@ -66,9 +66,10 @@ object SourcePicker {
             else -> 0
         }
 
-        // 码率
+        // 码率：有链路探测结果时用探测值，否则沿用 12 Mbps 的经验阈值
         val mbps = mbps(src, runtimeTicks)
-        if (mbps > 12.0) s -= ((mbps - 12.0) * 3.0).toInt()
+        val cap = linkMbps ?: 12.0
+        if (mbps > cap) s -= ((mbps - cap) * 3.0).toInt()
 
         // 容器：mp4 起播更快（moov 前置的情况多）
         if (src.container?.lowercase() == "mp4") s += 2
@@ -87,11 +88,15 @@ object SourcePicker {
     }
 
     /** 从多个版本里挑一个最稳的 */
-    fun pick(sources: List<MediaSource>?, runtimeTicks: Long): MediaSource? {
+    fun pick(
+        sources: List<MediaSource>?,
+        runtimeTicks: Long,
+        linkMbps: Double? = null,
+    ): MediaSource? {
         if (sources.isNullOrEmpty()) return null
         val usable = sources.filter { !it.directStreamUrl.isNullOrEmpty() || it.supportsDirectPlay }
         val pool = if (usable.isNotEmpty()) usable else sources
-        return pool.maxByOrNull { score(it, runtimeTicks) }
+        return pool.maxByOrNull { score(it, runtimeTicks, linkMbps) }
     }
 
     /**

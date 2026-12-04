@@ -47,6 +47,10 @@ class App : Application(), ImageLoaderFactory {
         lateinit var runtimeProfile: RuntimeProfile
             private set
 
+        /** 最近一次链路探测结果，供选源与缓冲策略共用 */
+        @Volatile
+        var linkMbps: Double? = null
+
         /**
          * 后台任务的公共作用域。用于"Activity 已经销毁但请求还要发完"的场景
          * （比如退出播放器时的最后一次进度回报）。刻意不随 Activity 取消。

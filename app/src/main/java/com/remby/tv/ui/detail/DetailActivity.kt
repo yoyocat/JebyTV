@@ -206,7 +206,7 @@ class DetailActivity : Activity() {
         if (srcs.isNotEmpty()) {
             sources = srcs
             if (!userPickedSource) {
-                val best = SourcePicker.pick(srcs, it.runTimeTicks ?: 0L)
+                val best = SourcePicker.pick(srcs, it.runTimeTicks ?: 0L, App.linkMbps)
                 sourceIdx = srcs.indexOf(best).coerceAtLeast(0)
             }
         }
