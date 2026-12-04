@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" role="img" aria-label="RembyTV playback decision flow">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#94A3B8"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#F5C842"/>
+    </marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#F87171"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="600" rx="22" fill="#0F172A"/>
+  <text x="44" y="56" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">播放链路 / Playback flow</text>
+  <text x="44" y="86" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="16">一个按键背后的自动决策：不弹窗、不选片源、不选解码方式</text>
+
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <!-- row 1 -->
+    <rect x="44" y="126" width="220" height="96" rx="14" fill="#1F2937" stroke="#334155" stroke-width="2"/>
+    <text x="154" y="166" text-anchor="middle" fill="#F9FAFB" font-size="18" font-weight="700">① PlaybackInfo</text>
+    <text x="154" y="194" text-anchor="middle" fill="#9CA3AF" font-size="13">取 DirectStreamUrl</text>
+
+    <path d="M264 174 H322" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+
+    <rect x="322" y="126" width="240" height="96" rx="14" fill="#1F2937" stroke="#334155" stroke-width="2"/>
+    <text x="442" y="166" text-anchor="middle" fill="#F9FAFB" font-size="18" font-weight="700">② 读 MediaStreams</text>
+    <text x="442" y="194" text-anchor="middle" fill="#9CA3AF" font-size="13">编码 / 分辨率 / 位深 / 音轨</text>
+
+    <path d="M562 174 H620" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+
+    <rect x="620" y="126" width="250" height="96" rx="14" fill="#1F2937" stroke="#F5C842" stroke-opacity="0.65" stroke-width="2"/>
+    <text x="745" y="166" text-anchor="middle" fill="#F5C842" font-size="18" font-weight="700">③ SourcePicker 打分</text>
+    <text x="745" y="194" text-anchor="middle" fill="#9CA3AF" font-size="13">中文音轨优先 · 12 Mbps 后扣分</text>
+
+    <path d="M870 174 H928" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+
+    <rect x="928" y="126" width="228" height="96" rx="14" fill="#1F2937" stroke="#334155" stroke-width="2"/>
+    <text x="1042" y="166" text-anchor="middle" fill="#F9FAFB" font-size="18" font-weight="700">④ 开始播放</text>
+    <text x="1042" y="194" text-anchor="middle" fill="#9CA3AF" font-size="13">从上次进度续播</text>
+
+    <!-- down -->
+    <path d="M1042 222 V274" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+
+    <!-- decision -->
+    <path d="M1042 276 L1132 326 L1042 376 L952 326 Z" fill="#1F2937" stroke="#F5C842" stroke-width="2"/>
+    <text x="1042" y="320" text-anchor="middle" fill="#F9FAFB" font-size="16" font-weight="700">MediaCodec</text>
+    <text x="1042" y="344" text-anchor="middle" fill="#9CA3AF" font-size="13">能出画？</text>
+
+    <!-- success path -->
+    <path d="M1132 326 C1160 326 1166 326 1166 430" fill="none" stroke="#38BDF8" stroke-width="3" marker-end="url(#a)"/>
+    <text x="1158" y="380" fill="#38BDF8" font-size="13">是</text>
+    <rect x="908" y="430" width="256" height="82" rx="14" fill="#0B1220" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="2"/>
+    <text x="1036" y="465" text-anchor="middle" fill="#38BDF8" font-size="17" font-weight="700">硬解成功</text>
+    <text x="1036" y="492" text-anchor="middle" fill="#9CA3AF" font-size="13">低 CPU · 1080p 省电</text>
+
+    <!-- fallback path -->
+    <path d="M952 326 H760" stroke="#F5C842" stroke-width="3" marker-end="url(#b)"/>
+    <text x="838" y="314" fill="#F5C842" font-size="13">否 / 异常</text>
+    <rect x="498" y="278" width="256" height="96" rx="14" fill="#1F2937" stroke="#F5C842" stroke-opacity="0.7" stroke-width="2"/>
+    <text x="626" y="318" text-anchor="middle" fill="#F5C842" font-size="18" font-weight="700">⑤ 切 FFmpeg 软解</text>
+    <text x="626" y="346" text-anchor="middle" fill="#9CA3AF" font-size="13">DTS / TrueHD / 10bit+ / 4K</text>
+
+    <path d="M498 326 H358" stroke="#F87171" stroke-width="3" marker-end="url(#r)"/>
+    <text x="410" y="314" fill="#F87171" font-size="13">仍失败</text>
+    <rect x="112" y="278" width="240" height="96" rx="14" fill="#1F2937" stroke="#F87171" stroke-opacity="0.7" stroke-width="2"/>
+    <text x="232" y="318" text-anchor="middle" fill="#F87171" font-size="18" font-weight="700">⑥ 换下一个片源</text>
+    <text x="232" y="346" text-anchor="middle" fill="#9CA3AF" font-size="13">全部失败才提示换一部</text>
+
+    <!-- bottom report -->
+    <path d="M626 374 V430 C626 476 700 476 760 476 H908" fill="none" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+    <rect x="500" y="430" width="404" height="82" rx="14" fill="#0B1220" stroke="#334155" stroke-width="2"/>
+    <text x="702" y="465" text-anchor="middle" fill="#F9FAFB" font-size="17" font-weight="700">⑦ 每 10 秒回报进度</text>
+    <text x="702" y="492" text-anchor="middle" fill="#9CA3AF" font-size="13">Sessions/Playing/Progress · 崩溃时自动回首页</text>
+
+    <path d="M232 374 V430 H500" fill="none" stroke="#94A3B8" stroke-width="3" marker-end="url(#a)"/>
+  </g>
+</svg>

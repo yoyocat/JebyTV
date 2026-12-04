@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" width="1200" height="860" role="img" aria-label="RembyTV generic client architecture">
+  <defs>
+    <marker id="garrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#94A3B8"/>
+    </marker>
+    <linearGradient id="gcard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1F2937"/>
+      <stop offset="1" stop-color="#172033"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="860" rx="22" fill="#0F172A"/>
+  <text x="44" y="58" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">通用化架构 / Generic architecture</text>
+  <text x="44" y="88" fill="#94A3B8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="16">一套核心，按设备能力分层启用：低端保持轻量，高端释放性能</text>
+
+  <!-- Device tiers -->
+  <rect x="44" y="120" width="1112" height="96" rx="16" fill="#111827" stroke="#374151" stroke-width="2"/>
+  <text x="68" y="154" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="18" font-weight="700">设备能力探测 / Device capability probe</text>
+  <text x="68" y="182" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">Android 版本 · ABI · 解码器列表 · HDR / 音频输出 · 堆内存 · 网络链路</text>
+  <rect x="800" y="138" width="120" height="58" rx="10" fill="#0B1220" stroke="#38BDF8" stroke-opacity="0.6"/>
+  <text x="860" y="174" text-anchor="middle" fill="#38BDF8" font-family="Segoe UI, sans-serif" font-size="15">Lite</text>
+  <rect x="932" y="138" width="120" height="58" rx="10" fill="#0B1220" stroke="#F5C842" stroke-opacity="0.6"/>
+  <text x="992" y="174" text-anchor="middle" fill="#F5C842" font-family="Segoe UI, sans-serif" font-size="15">Standard</text>
+  <rect x="1064" y="138" width="72" height="58" rx="10" fill="#0B1220" stroke="#A78BFA" stroke-opacity="0.6"/>
+  <text x="1100" y="174" text-anchor="middle" fill="#A78BFA" font-family="Segoe UI, sans-serif" font-size="15">Pro</text>
+
+  <path d="M600 216 V250" stroke="#94A3B8" stroke-width="3" marker-end="url(#garrow)"/>
+
+  <!-- UI -->
+  <rect x="44" y="252" width="1112" height="104" rx="16" fill="url(#gcard)" stroke="#334155" stroke-width="2"/>
+  <text x="68" y="288" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700">UI 层 · 遥控器优先 / TV-first UI</text>
+  <text x="68" y="316" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">基线：原生 View（轻量）· 可选：Compose for TV 外壳 · D-pad 焦点全路径 · 扫码配置</text>
+  <text x="68" y="340" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">一个主按钮哲学不变：高级选项默认隐藏，能力探测决定特效档位</text>
+
+  <path d="M600 356 V390" stroke="#94A3B8" stroke-width="3" marker-end="url(#garrow)"/>
+
+  <!-- Domain -->
+  <rect x="44" y="392" width="1112" height="132" rx="16" fill="url(#gcard)" stroke="#334155" stroke-width="2"/>
+  <text x="68" y="428" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700">领域层 / Domain</text>
+  <rect x="68" y="444" width="240" height="58" rx="10" fill="#0B1220" stroke="#374151"/>
+  <text x="188" y="480" text-anchor="middle" fill="#E5E7EB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">自动选源与轨道</text>
+  <rect x="326" y="444" width="240" height="58" rx="10" fill="#0B1220" stroke="#374151"/>
+  <text x="446" y="480" text-anchor="middle" fill="#E5E7EB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">播放策略与降级</text>
+  <rect x="584" y="444" width="240" height="58" rx="10" fill="#0B1220" stroke="#374151"/>
+  <text x="704" y="480" text-anchor="middle" fill="#E5E7EB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">失败归因与诊断</text>
+  <rect x="842" y="444" width="290" height="58" rx="10" fill="#0B1220" stroke="#374151"/>
+  <text x="987" y="480" text-anchor="middle" fill="#E5E7EB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">进度同步与断点续播</text>
+
+  <path d="M600 524 V558" stroke="#94A3B8" stroke-width="3" marker-end="url(#garrow)"/>
+
+  <!-- middle row: server adapters and engines -->
+  <rect x="44" y="560" width="540" height="176" rx="16" fill="#111827" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="68" y="596" fill="#38BDF8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700">服务端适配 / Server adapters</text>
+  <text x="68" y="626" fill="#CBD5E1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">EmbyAdapter · JellyfinAdapter</text>
+  <text x="68" y="654" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">自动端点解析 · 认证与设备白名单 · 播放信息 / 进度上报</text>
+  <text x="68" y="680" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">ServerProfile 描述能力，不硬编码单一面板约定</text>
+  <text x="68" y="710" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">统一模型：MediaItem / MediaSource / PlaybackInfo</text>
+
+  <rect x="616" y="560" width="540" height="176" rx="16" fill="#111827" stroke="#F5C842" stroke-opacity="0.5" stroke-width="2"/>
+  <text x="640" y="596" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700">播放引擎 / Playback engines</text>
+  <text x="640" y="626" fill="#CBD5E1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">Media3 + FFmpeg 扩展（默认）</text>
+  <text x="640" y="654" fill="#CBD5E1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="15">libmpv（Pro 档按需加载）</text>
+  <text x="640" y="682" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">有界恢复：保位重载 → 换片源 → 换引擎</text>
+  <text x="640" y="710" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">端到端链路探测决定直放 / 转码与码率上限</text>
+
+  <path d="M314 736 V770" stroke="#94A3B8" stroke-width="3" marker-end="url(#garrow)"/>
+  <path d="M886 736 V770" stroke="#94A3B8" stroke-width="3" marker-end="url(#garrow)"/>
+
+  <!-- platform -->
+  <rect x="44" y="772" width="1112" height="66" rx="16" fill="#111827" stroke="#374151" stroke-width="2"/>
+  <text x="68" y="814" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="17" font-weight="700">平台服务</text>
+  <text x="220" y="814" fill="#9CA3AF" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">链路探测 · 自适应缓存 · 图片分级 · 崩溃兜底 · 隐私优先（默认无遥测）</text>
+</svg>

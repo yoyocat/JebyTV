@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-label="RembyTV architecture diagram">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#F5C842"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#38BDF8"/>
+    </marker>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1F2937"/>
+      <stop offset="1" stop-color="#172033"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="760" rx="22" fill="#0F172A"/>
+  <text x="44" y="58" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">架构总览 / Architecture</text>
+  <text x="44" y="88" fill="#94A3B8" font-family="Segoe UI, sans-serif" font-size="16">服务器不转码：客户端负责选源、解码与进度回报</text>
+
+  <!-- Client -->
+  <rect x="44" y="118" width="470" height="590" rx="18" fill="#111827" stroke="#374151" stroke-width="2"/>
+  <rect x="44" y="118" width="470" height="56" rx="18" fill="#1F2937"/>
+  <text x="68" y="154" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="21" font-weight="700">电视端 · RembyTV</text>
+  <text x="454" y="153" text-anchor="end" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="14">Android 6+ · API 23 · armeabi-v7a</text>
+
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <rect x="68" y="196" width="422" height="78" rx="12" fill="url(#card)" stroke="#334155"/>
+    <circle cx="100" cy="235" r="17" fill="#F5C842" opacity="0.18"/>
+    <text x="100" y="241" text-anchor="middle" fill="#F5C842" font-size="16" font-weight="700">1</text>
+    <text x="130" y="230" fill="#F9FAFB" font-size="18" font-weight="600">登录 / Login</text>
+    <text x="130" y="256" fill="#9CA3AF" font-size="14">服务器 · 账号 · DeviceId 白名单</text>
+
+    <rect x="68" y="290" width="422" height="78" rx="12" fill="url(#card)" stroke="#334155"/>
+    <circle cx="100" cy="329" r="17" fill="#F5C842" opacity="0.18"/>
+    <text x="100" y="335" text-anchor="middle" fill="#F5C842" font-size="16" font-weight="700">2</text>
+    <text x="130" y="324" fill="#F9FAFB" font-size="18" font-weight="600">首页 / Home</text>
+    <text x="130" y="350" fill="#9CA3AF" font-size="14">继续观看 · 最近添加 · 媒体库标签 · 搜索</text>
+
+    <rect x="68" y="384" width="422" height="78" rx="12" fill="url(#card)" stroke="#334155"/>
+    <circle cx="100" cy="423" r="17" fill="#F5C842" opacity="0.18"/>
+    <text x="100" y="429" text-anchor="middle" fill="#F5C842" font-size="16" font-weight="700">3</text>
+    <text x="130" y="418" fill="#F9FAFB" font-size="18" font-weight="600">详情 / Detail</text>
+    <text x="130" y="444" fill="#9CA3AF" font-size="14">自动选源 · 中文音轨优先 · 字幕策略</text>
+
+    <rect x="68" y="478" width="422" height="194" rx="12" fill="url(#card)" stroke="#F5C842" stroke-opacity="0.55"/>
+    <circle cx="100" cy="517" r="17" fill="#F5C842" opacity="0.18"/>
+    <text x="100" y="523" text-anchor="middle" fill="#F5C842" font-size="16" font-weight="700">4</text>
+    <text x="130" y="512" fill="#F9FAFB" font-size="18" font-weight="600">播放 / Player</text>
+    <text x="130" y="538" fill="#9CA3AF" font-size="14">Media3 ExoPlayer 1.11.1 · 直连原始文件</text>
+
+    <rect x="92" y="558" width="180" height="88" rx="10" fill="#0B1220" stroke="#38BDF8" stroke-opacity="0.6"/>
+    <text x="182" y="590" text-anchor="middle" fill="#38BDF8" font-size="16" font-weight="700">MediaCodec</text>
+    <text x="182" y="615" text-anchor="middle" fill="#CBD5E1" font-size="13">H.264 / HEVC / AC3</text>
+
+    <rect x="286" y="558" width="180" height="88" rx="10" fill="#0B1220" stroke="#F5C842" stroke-opacity="0.6"/>
+    <text x="376" y="590" text-anchor="middle" fill="#F5C842" font-size="16" font-weight="700">FFmpeg 软解</text>
+    <text x="376" y="615" text-anchor="middle" fill="#CBD5E1" font-size="13">DTS / TrueHD / AV1</text>
+  </g>
+
+  <!-- arrows client -> server -->
+  <path d="M514 300 C570 300 590 210 654 210" fill="none" stroke="#F5C842" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="556" y="252" fill="#F5C842" font-family="Segoe UI, sans-serif" font-size="14">HTTP API</text>
+  <path d="M514 560 C580 560 600 660 654 660" fill="none" stroke="#38BDF8" stroke-width="3" marker-end="url(#arrowBlue)"/>
+  <text x="548" y="638" fill="#38BDF8" font-family="Segoe UI, sans-serif" font-size="14">Range 206</text>
+
+  <!-- Server -->
+  <rect x="654" y="118" width="502" height="300" rx="18" fill="#111827" stroke="#374151" stroke-width="2"/>
+  <rect x="654" y="118" width="502" height="56" rx="18" fill="#1F2937"/>
+  <text x="678" y="154" fill="#38BDF8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="21" font-weight="700">Emby Server · generic API</text>
+  <text x="1118" y="153" text-anchor="end" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="14">SupportsTranscoding = false</text>
+
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <rect x="678" y="196" width="454" height="64" rx="10" fill="#0B1220" stroke="#334155"/>
+    <text x="700" y="222" fill="#F9FAFB" font-size="16" font-weight="600">认证与浏览</text>
+    <text x="700" y="246" fill="#9CA3AF" font-size="13">AuthenticateByName · Views · Items · Search · Resume</text>
+
+    <rect x="678" y="274" width="454" height="64" rx="10" fill="#0B1220" stroke="#334155"/>
+    <text x="700" y="300" fill="#F9FAFB" font-size="16" font-weight="600">播放信息</text>
+    <text x="700" y="324" fill="#9CA3AF" font-size="13">PlaybackInfo → DirectStreamUrl（无转码）</text>
+
+    <rect x="678" y="352" width="454" height="44" rx="10" fill="#0B1220" stroke="#334155"/>
+    <text x="700" y="380" fill="#F9FAFB" font-size="16" font-weight="600">进度回报</text>
+    <text x="900" y="380" fill="#9CA3AF" font-size="13">Sessions/Playing/Progress</text>
+  </g>
+
+  <!-- Origin -->
+  <rect x="654" y="452" width="502" height="118" rx="18" fill="#111827" stroke="#374151" stroke-width="2"/>
+  <rect x="654" y="452" width="502" height="52" rx="18" fill="#1F2937"/>
+  <text x="678" y="487" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="19" font-weight="700">网盘聚合代理 / Origin</text>
+  <text x="678" y="525" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="15">Media source: .strm / MKV direct URL</text>
+  <text x="678" y="550" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="14">Limited bandwidth · higher latency</text>
+
+  <path d="M905 418 L905 452" fill="none" stroke="#38BDF8" stroke-width="3" marker-end="url(#arrowBlue)"/>
+
+  <!-- Footer note -->
+  <rect x="654" y="594" width="502" height="114" rx="16" fill="#1F2937" stroke="#F5C842" stroke-opacity="0.45"/>
+  <text x="678" y="626" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="17" font-weight="700">设计原则 / Design rules</text>
+  <text x="678" y="658" fill="#CBD5E1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">• 不上报 DeviceProfile：服务器不读</text>
+  <text x="678" y="684" fill="#CBD5E1" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14">• 用户永远不做技术选择：选源/音轨/字幕自动完成</text>
+</svg>
