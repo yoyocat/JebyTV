@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  位置指示器（那个圆圈）。
+  两种状态的**内在尺寸必须一样**（36dp）—— 尺寸一变 SeekBar 就要重新测量，
+  焦点切换时圆圈会横向跳一下。所以"变大/发光"只做在里面那层，外层留白固定。
+  实际可见的圆是 26dp，聚焦时多一圈半透明光晕。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="oval">
+                    <solid android:color="#40FFD24A" />
+                    <size
+                        android:width="36dp"
+                        android:height="36dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="5dp"
+                android:left="5dp"
+                android:right="5dp"
+                android:top="5dp">
+                <shape android:shape="oval">
+                    <solid android:color="@color/accent" />
+                    <stroke
+                        android:width="3dp"
+                        android:color="#FFFFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+
+    <item>
+        <layer-list>
+            <item>
+                <shape android:shape="oval">
+                    <solid android:color="#00000000" />
+                    <size
+                        android:width="36dp"
+                        android:height="36dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="5dp"
+                android:left="5dp"
+                android:right="5dp"
+                android:top="5dp">
+                <shape android:shape="oval">
+                    <solid android:color="@color/accent" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</selector>

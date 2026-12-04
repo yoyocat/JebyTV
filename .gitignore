@@ -1,0 +1,32 @@
+# ---- Gradle / 构建产物 ----
+.gradle/
+build/
+app/build/
+local.properties
+
+# ---- IDE ----
+.idea/
+*.iml
+.DS_Store
+
+# ---- 本机工具链（JDK + Android SDK + Gradle，约 3.9 GB）----
+toolchain/
+
+# ---- 调试过程产物：截图、界面 dump、临时下载 ----
+tools/*.png
+tools/*.xml
+tools/*.json
+tools/*.bin
+tools/_nl
+tools/*.aar
+tools/*.log
+
+# ---- 一次性探测脚本（里面带着服务器账号密码，不进版本库）----
+tools/probe*.ps1
+tools/dl*.ps1
+tools/token.txt
+tools/testurls.txt
+
+# ---- 构建/工具产生的临时文件 ----
+.kotlin/
+.workbuddy-ai/

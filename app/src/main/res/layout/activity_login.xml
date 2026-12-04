@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingLeft="120dp"
+        android:paddingRight="120dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="RembyTV"
+            android:textColor="@color/accent"
+            android:textSize="44sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp"
+            android:text="第一次使用填一下账号，以后开机直接进"
+            android:textColor="@color/text_secondary"
+            android:textSize="20sp" />
+
+        <EditText
+            android:id="@+id/etServer"
+            android:layout_width="760dp"
+            android:layout_height="64dp"
+            android:layout_marginTop="36dp"
+            android:hint="服务器地址"
+            android:imeOptions="actionNext"
+            android:inputType="textUri"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_dim"
+            android:textSize="24sp" />
+
+        <EditText
+            android:id="@+id/etUser"
+            android:layout_width="760dp"
+            android:layout_height="64dp"
+            android:layout_marginTop="20dp"
+            android:hint="用户名"
+            android:imeOptions="actionNext"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_dim"
+            android:textSize="24sp" />
+
+        <EditText
+            android:id="@+id/etPass"
+            android:layout_width="760dp"
+            android:layout_height="64dp"
+            android:layout_marginTop="20dp"
+            android:hint="密码"
+            android:imeOptions="actionDone"
+            android:inputType="textPassword"
+            android:singleLine="true"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_dim"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/btnLogin"
+            android:layout_width="wrap_content"
+            android:layout_height="72dp"
+            android:layout_marginTop="36dp"
+            android:background="@drawable/btn_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="300dp"
+            android:paddingLeft="48dp"
+            android:paddingRight="48dp"
+            android:text="登录"
+            android:textColor="@color/btn_text"
+            android:textSize="26sp" />
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="20sp" />
+
+    </LinearLayout>
+
+</FrameLayout>
