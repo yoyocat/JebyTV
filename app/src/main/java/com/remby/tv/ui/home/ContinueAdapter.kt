@@ -12,7 +12,11 @@ import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.data.CodecLabel
+import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.setCardSize
+import com.remby.tv.ui.common.setScaledTextSize
+import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 
@@ -81,13 +85,18 @@ class ContinueAdapter(
         private val tvName: TextView = view.findViewById(R.id.tvName)
         private val tvBadge: TextView = view.findViewById(R.id.tvBadge)
         private val pb: ProgressBar = view.findViewById(R.id.pbProgress)
+        private val scale = view.context.displayProfile().scale
 
         init {
+            view.findViewById<View>(R.id.thumbFrame).setCardSize(200, 112, scale)
+            tvName.setWidthDp(200, scale)
+            tvName.setScaledTextSize(18f, scale)
+            tvBadge.setScaledTextSize(13f, scale)
             view.tvFocusScale(1.05f)
         }
 
         fun bind(item: BaseItem, onClick: (BaseItem) -> Unit) {
-            val url = App.repo.server.thumbUrl(item)
+            val url = App.repo.server.thumbUrl(item, App.posterPreset.thumbWidth())
             if (url != null) {
                 ivThumb.load(url) { crossfade(false) }
             } else {
@@ -96,7 +105,7 @@ class ContinueAdapter(
 
             tvName.text = item.displayName
 
-            val badge = CodecLabel.badge(item)
+            val badge = CodecLabel.badge(item, App.sourcePreset.policy)
             if (badge != null) {
                 tvBadge.text = badge
                 tvBadge.show()

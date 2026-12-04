@@ -5,6 +5,7 @@ import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.MediaStream
 import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
+import com.remby.tv.settings.SourcePolicy
 
 /**
  * 自动选源 + 可播性判断。
@@ -31,7 +32,12 @@ object SourcePicker {
      *   4. 音轨（21% 是 DTS，必须软解，软解有 CPU 代价）
      *   5. 码率（超过 12Mbps 开始扣分，20Mbps 是实测天花板）
      */
-    fun score(src: MediaSource, runtimeTicks: Long, linkMbps: Double? = null): Int {
+    fun score(
+        src: MediaSource,
+        runtimeTicks: Long,
+        linkMbps: Double? = null,
+        policy: SourcePolicy = SourcePolicy.BALANCED,
+    ): Int {
         val streams = src.mediaStreams
         if (streams.isNullOrEmpty()) return -200          // 没探测到流信息，最后再考虑
 
@@ -51,10 +57,11 @@ object SourcePicker {
         // 分辨率
         val h = v?.height ?: 0
         s -= when {
-            h > 1600 -> 45                                 // 4K：内存和带宽都吃紧
-            h > 1080 -> 15
+            h > policy.largeHeightThreshold -> policy.largePenalty
+            h > policy.fhdHeightThreshold -> policy.fhdPenalty
             else -> 0
         }
+        if (h > policy.largeHeightThreshold) s += policy.largeBonus
 
         // 位深
         if ((v?.bitDepth ?: 0) > 8) s -= 8
@@ -66,16 +73,20 @@ object SourcePicker {
             else -> 0
         }
 
-        // 码率：有链路探测结果时用探测值，否则沿用 12 Mbps 的经验阈值
+        // 码率：链路探测可用时优先用它；SPEED 预设还会设一个硬上限
         val mbps = mbps(src, runtimeTicks)
-        val cap = linkMbps ?: 12.0
-        if (mbps > cap) s -= ((mbps - cap) * 3.0).toInt()
+        val cap = if (policy.useLinkProbe && linkMbps != null) {
+            minOf(linkMbps, policy.maxCapMbps)
+        } else {
+            policy.bitrateCapMbps
+        }
+        if (mbps > cap) s -= ((mbps - cap) * policy.bitratePenaltyPerMbps).toInt()
 
         // 容器：mp4 起播更快（moov 前置的情况多）
         if (src.container?.lowercase() == "mp4") s += 2
 
         // 面板明确支持直连的加分
-        if (src.supportsDirectPlay) s += 3
+        if (src.supportsDirectPlay) s += policy.directPlayBonus
 
         return s
     }
@@ -92,11 +103,12 @@ object SourcePicker {
         sources: List<MediaSource>?,
         runtimeTicks: Long,
         linkMbps: Double? = null,
+        policy: SourcePolicy = SourcePolicy.BALANCED,
     ): MediaSource? {
         if (sources.isNullOrEmpty()) return null
         val usable = sources.filter { !it.directStreamUrl.isNullOrEmpty() || it.supportsDirectPlay }
         val pool = if (usable.isNotEmpty()) usable else sources
-        return pool.maxByOrNull { score(it, runtimeTicks, linkMbps) }
+        return pool.maxByOrNull { score(it, runtimeTicks, linkMbps, policy) }
     }
 
     /**

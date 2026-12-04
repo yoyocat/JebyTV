@@ -1,15 +1,44 @@
 package com.remby.tv.ui.common
 
 import android.content.Context
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import com.remby.tv.App
+import com.remby.tv.settings.DisplayProfile
 
 fun Context.dp(value: Int): Int =
     (value * resources.displayMetrics.density + 0.5f).toInt()
+
+fun Context.displayProfile(): DisplayProfile = DisplayProfile.from(this, App.layoutPreset)
+
+/** 低密度大屏上把卡片从 dp 基准值等比放大；AUTO/COMPACT 时 scale = 1，像素不变。 */
+fun View.setCardSize(widthDp: Int, heightDp: Int, scale: Float) {
+    layoutParams.width = context.dp((widthDp * scale).toInt())
+    layoutParams.height = context.dp((heightDp * scale).toInt())
+    layoutParams = layoutParams
+}
+
+fun View.setWidthDp(widthDp: Int, scale: Float) {
+    layoutParams.width = context.dp((widthDp * scale).toInt())
+    layoutParams = layoutParams
+}
+
+fun TextView.setScaledTextSize(baseSp: Float, scale: Float) {
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp * scale)
+}
+
+fun View.setHorizontalMarginDp(marginDp: Int, scale: Float) {
+    val lp = layoutParams as? ViewGroup.MarginLayoutParams ?: return
+    val v = context.dp((marginDp * scale).toInt())
+    lp.leftMargin = v
+    lp.rightMargin = v
+    layoutParams = lp
+}
 
 fun View.show() {
     if (visibility != View.VISIBLE) visibility = View.VISIBLE

@@ -24,12 +24,17 @@ import com.remby.tv.api.EmbyException
 import com.remby.tv.player.Diagnostics
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
+import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LibraryFilter
 import com.remby.tv.data.Repo
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.net.LanBridge
+import com.remby.tv.settings.LayoutPreset
+import com.remby.tv.settings.PosterPreset
+import com.remby.tv.settings.SourcePreset
 import com.remby.tv.ui.common.allowOverflow
 import com.remby.tv.ui.common.autoIme
+import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.qrBitmap
@@ -69,7 +74,6 @@ class HomeActivity : Activity() {
 
         /** 一页 60 条。7 列 × 2 行 ≈ 14 张可见，取 4 页才够滚两屏 */
         private const val PAGE_SIZE = 60
-        private const val GRID_SPAN = 7
 
         /** 过滤掉"可能播不了"之后一屏都填不满时，接着再取一页 */
         private const val MIN_FILL = 14
@@ -98,6 +102,9 @@ class HomeActivity : Activity() {
          */
         private const val MAX_PAGES = 14
     }
+
+    /** 低密度 4K 会自动增加列数；COMPACT 预设下恒为 7 */
+    private val gridSpan: Int get() = displayProfile().gridSpan
 
     /** 一个分页列表的全部状态。切走再切回来直接复用，不用重头请求 */
     private class PageState {
@@ -388,7 +395,7 @@ class HomeActivity : Activity() {
             drillStack.isNotEmpty() -> {
                 if (!isInside(f, rvGrid)) return false
                 val pos = rvGrid.getChildAdapterPosition(f)
-                if (pos !in 0 until GRID_SPAN) return false
+                if (pos !in 0 until gridSpan) return false
             }
 
             currentTab.key == TAB_HOME -> {
@@ -401,7 +408,7 @@ class HomeActivity : Activity() {
             currentTab.key == TAB_SEARCH -> {
                 if (!isInside(f, rvSearch)) return false
                 val pos = rvSearch.getChildAdapterPosition(f)
-                if (pos !in 0 until GRID_SPAN) return false
+                if (pos !in 0 until gridSpan) return false
                 etSearch.requestFocus()
                 return true
             }
@@ -409,7 +416,7 @@ class HomeActivity : Activity() {
             else -> {
                 if (!isInside(f, rvGrid)) return false
                 val pos = rvGrid.getChildAdapterPosition(f)
-                if (pos !in 0 until GRID_SPAN) return false
+                if (pos !in 0 until gridSpan) return false
             }
         }
         focusTab(currentTabIndex)
@@ -454,8 +461,20 @@ class HomeActivity : Activity() {
         rvRecent.adapter = posterAdapter
         rvContinue.itemAnimator = null
         rvRecent.itemAnimator = null
-        rvContinue.allowOverflow()
-        rvRecent.allowOverflow()
+        allowScaledOverflow(rvContinue)
+        allowScaledOverflow(rvRecent)
+    }
+
+    /** 卡片放大后要留溢出余量；低密度大屏上余量也要跟着放大 */
+    private fun allowScaledOverflow(rv: RecyclerView) {
+        rv.allowOverflow()
+        val s = displayProfile().scale
+        rv.setPadding(
+            dp((10 * s).toInt()),
+            dp((8 * s).toInt()),
+            dp((10 * s).toInt()),
+            dp((6 * s).toInt()),
+        )
     }
 
     private fun setupGrid() {
@@ -463,11 +482,11 @@ class HomeActivity : Activity() {
             onClick = { openItem(it) },
             onLoadMore = { loadMoreGrid() },
         )
-        rvGrid.layoutManager = GridLayoutManager(this, GRID_SPAN)
+        rvGrid.layoutManager = GridLayoutManager(this, gridSpan)
         rvGrid.adapter = gridAdapter
         rvGrid.itemAnimator = null
         rvGrid.setHasFixedSize(true)
-        rvGrid.allowOverflow()
+        allowScaledOverflow(rvGrid)
     }
 
     private fun setupSearch() {
@@ -475,11 +494,11 @@ class HomeActivity : Activity() {
             onClick = { openItem(it) },
             onLoadMore = { if (currentTab.key == TAB_SEARCH) loadSearchPage(reset = false) },
         )
-        rvSearch.layoutManager = GridLayoutManager(this, GRID_SPAN)
+        rvSearch.layoutManager = GridLayoutManager(this, gridSpan)
         rvSearch.adapter = searchAdapter
         rvSearch.itemAnimator = null
         rvSearch.setHasFixedSize(true)
-        rvSearch.allowOverflow()
+        allowScaledOverflow(rvSearch)
 
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -1510,9 +1529,15 @@ class HomeActivity : Activity() {
     /** 技术类选项收进二级菜单，首页设置只留老人真正常用的几项 */
     private fun openAdvancedSettings() {
         val showAllLabel = if (App.session.showAll) "隐藏可能播不了的片" else "显示全部影片"
+        val layout = App.layoutPreset
+        val source = App.sourcePreset
+        val poster = App.posterPreset
         val labels = arrayOf(
             showAllLabel,
             "设备 ID：${App.session.deviceId}",
+            "界面密度：${layout.label}",
+            "选源策略：${source.label}",
+            "海报清晰度：${poster.label}",
             "运行信息",
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -1525,7 +1550,26 @@ class HomeActivity : Activity() {
                         refreshAll()
                     }
                     1 -> editDeviceId()
-                    2 -> showDiagnostics()
+                    2 -> {
+                        val next = LayoutPreset.next(layout)
+                        App.session.layoutPreset = next.name
+                        toast("界面密度：${next.label}")
+                        recreate()
+                    }
+                    3 -> {
+                        val next = SourcePreset.next(source)
+                        App.session.sourcePreset = next.name
+                        CodecLabel.clear()
+                        refreshAll()
+                        toast("选源策略：${next.label}")
+                    }
+                    4 -> {
+                        val next = PosterPreset.next(poster)
+                        App.session.posterPreset = next.name
+                        toast("海报清晰度：${next.label}")
+                        recreate()
+                    }
+                    5 -> showDiagnostics()
                 }
             }
             .setNegativeButton("返回", null)
@@ -1535,9 +1579,19 @@ class HomeActivity : Activity() {
     private fun showDiagnostics() {
         val caps = App.capabilities
         val profile = App.runtimeProfile
+        val display = displayProfile()
+        val dm = resources.displayMetrics
         val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "未探测"
         val text = buildString {
             append("运行时档位：").append(profile.name).append('\n')
+            append("屏幕：").append(dm.widthPixels).append('x').append(dm.heightPixels)
+                .append(" @").append(String.format(java.util.Locale.US, "%.2f", dm.density)).append('\n')
+            append("界面密度：").append(App.layoutPreset.label)
+                .append("（放大 ").append(String.format(java.util.Locale.US, "%.2f", display.scale))
+                .append("×，").append(display.gridSpan).append(" 列）\n")
+            append("低密度大屏：").append(display.lowDensityLarge).append('\n')
+            append("选源：").append(App.sourcePreset.label).append('\n')
+            append("海报：").append(App.posterPreset.label).append('\n')
             append("Android API：").append(caps.apiLevel).append('\n')
             append("64 位：").append(caps.is64Bit).append('\n')
             append("堆内存：").append(caps.memoryClassMb).append(" MB\n")

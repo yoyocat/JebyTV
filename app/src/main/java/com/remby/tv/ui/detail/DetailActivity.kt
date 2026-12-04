@@ -19,7 +19,10 @@ import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.setCardSize
+import com.remby.tv.ui.common.setScaledTextSize
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.player.PlayerActivity
@@ -117,6 +120,10 @@ class DetailActivity : Activity() {
         tvPickAudio = findViewById(R.id.tvPickAudio)
         tvPickSubtitle = findViewById(R.id.tvPickSubtitle)
 
+        val scale = displayProfile().scale
+        ivPoster.setCardSize(270, 405, scale)
+        tvTitle.setScaledTextSize(38f, scale)
+
         btnPlay.tvFocusScale(1.05f)
         btnPlay.setOnClickListener { play() }
         tvPickVideo.setOnClickListener { pickSource() }
@@ -189,14 +196,14 @@ class DetailActivity : Activity() {
     private fun bind(it: BaseItem) {
         item = it
 
-        val poster = App.repo.server.posterUrl(it, App.runtimeProfile.posterMaxHeight)
+        val poster = App.repo.server.posterUrl(it, App.detailPosterHeightPx)
         if (poster != null) {
             ivPoster.load(poster) { crossfade(false) }
         }
 
         tvTitle.text = it.displayName
         val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
-        tvMeta.text = CodecLabel.metaLine(it, runtimeMs)
+        tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy)
         tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
 
         btnPlay.text = playButtonText(positionMs(it))
@@ -206,7 +213,12 @@ class DetailActivity : Activity() {
         if (srcs.isNotEmpty()) {
             sources = srcs
             if (!userPickedSource) {
-                val best = SourcePicker.pick(srcs, it.runTimeTicks ?: 0L, App.linkMbps)
+                val best = SourcePicker.pick(
+                    sources = srcs,
+                    runtimeTicks = it.runTimeTicks ?: 0L,
+                    linkMbps = App.linkMbps,
+                    policy = App.sourcePreset.policy,
+                )
                 sourceIdx = srcs.indexOf(best).coerceAtLeast(0)
             }
         }

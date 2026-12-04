@@ -14,6 +14,9 @@ import com.remby.tv.capability.DeviceCapabilities
 import com.remby.tv.capability.RuntimeProfile
 import com.remby.tv.data.Repo
 import com.remby.tv.data.Session
+import com.remby.tv.settings.LayoutPreset
+import com.remby.tv.settings.PosterPreset
+import com.remby.tv.settings.SourcePreset
 import com.remby.tv.ui.home.HomeActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +53,13 @@ class App : Application(), ImageLoaderFactory {
         /** 最近一次链路探测结果，供选源与缓冲策略共用 */
         @Volatile
         var linkMbps: Double? = null
+
+        val layoutPreset: LayoutPreset get() = LayoutPreset.from(session.layoutPreset)
+        val sourcePreset: SourcePreset get() = SourcePreset.from(session.sourcePreset)
+        val posterPreset: PosterPreset get() = PosterPreset.from(session.posterPreset)
+
+        /** 详情页海报请求高度：AUTO 时沿用 RuntimeProfile 的旧逻辑 */
+        val detailPosterHeightPx: Int get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight)
 
         /**
          * 后台任务的公共作用域。用于"Activity 已经销毁但请求还要发完"的场景

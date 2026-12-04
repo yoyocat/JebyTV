@@ -19,6 +19,7 @@
     android:padding="5dp">
 
     <FrameLayout
+        android:id="@+id/posterFrame"
         android:layout_width="104dp"
         android:layout_height="156dp">
 

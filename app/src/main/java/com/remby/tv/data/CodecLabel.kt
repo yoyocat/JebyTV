@@ -2,6 +2,7 @@ package com.remby.tv.data
 
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.videoStream
+import com.remby.tv.settings.SourcePolicy
 
 /**
  * 卡片角标。
@@ -24,17 +25,25 @@ object CodecLabel {
             size > 400
     }
 
-    fun badge(item: BaseItem): String? {
+    fun badge(item: BaseItem, policy: SourcePolicy = SourcePolicy.BALANCED): String? {
         val id = item.id
-        if (id.isEmpty()) return compute(item)
+        if (id.isEmpty()) return compute(item, policy)
         cache[id]?.let { return it.ifEmpty { null } }
-        val v = compute(item)
+        val v = compute(item, policy)
         cache[id] = v ?: ""
         return v
     }
 
-    private fun compute(item: BaseItem): String? {
-        val src = SourcePicker.pick(item.mediaSources, item.runTimeTicks ?: 0L) ?: return null
+    fun clear() {
+        cache.clear()
+    }
+
+    private fun compute(item: BaseItem, policy: SourcePolicy): String? {
+        val src = SourcePicker.pick(
+            sources = item.mediaSources,
+            runtimeTicks = item.runTimeTicks ?: 0L,
+            policy = policy,
+        ) ?: return null
         val v = src.videoStream ?: return null
         if (v.height <= 0) return null
         return when {
@@ -46,11 +55,15 @@ object CodecLabel {
     }
 
     /** 详情页的一行说明：年份 · 时长 · 画质 */
-    fun metaLine(item: BaseItem, durationMs: Long): String {
+    fun metaLine(
+        item: BaseItem,
+        durationMs: Long,
+        policy: SourcePolicy = SourcePolicy.BALANCED,
+    ): String {
         val parts = ArrayList<String>(4)
         item.productionYear?.takeIf { it > 1900 }?.let { parts.add("$it") }
         if (durationMs > 0) parts.add(minutesLabel(durationMs))
-        badge(item)?.let { parts.add(it) }
+        badge(item, policy)?.let { parts.add(it) }
         return parts.joinToString(" · ")
     }
 

@@ -11,7 +11,11 @@ import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.data.CodecLabel
+import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.setCardSize
+import com.remby.tv.ui.common.setScaledTextSize
+import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 
@@ -81,13 +85,18 @@ class GridAdapter(
         private val ivPoster: ImageView = view.findViewById(R.id.ivPoster)
         private val tvName: TextView = view.findViewById(R.id.tvName)
         private val tvBadge: TextView = view.findViewById(R.id.tvBadge)
+        private val scale = view.context.displayProfile().scale
 
         init {
+            view.findViewById<View>(R.id.posterFrame).setCardSize(104, 156, scale)
+            tvName.setWidthDp(104, scale)
+            tvName.setScaledTextSize(15f, scale)
+            tvBadge.setScaledTextSize(11f, scale)
             view.tvFocusScale(1.06f)
         }
 
         fun bind(item: BaseItem, title: String, onClick: (BaseItem) -> Unit) {
-            val url = App.repo.server.posterUrl(item)
+            val url = App.repo.server.posterUrl(item, App.posterPreset.gridHeight())
             if (url != null) {
                 ivPoster.load(url) { crossfade(false) }
             } else {
@@ -96,7 +105,7 @@ class GridAdapter(
 
             tvName.text = title
 
-            val badge = CodecLabel.badge(item)
+            val badge = CodecLabel.badge(item, App.sourcePreset.policy)
             if (badge != null) {
                 tvBadge.text = badge
                 tvBadge.show()

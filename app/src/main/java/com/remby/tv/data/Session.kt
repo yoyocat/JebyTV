@@ -2,6 +2,9 @@ package com.remby.tv.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.remby.tv.settings.LayoutPreset
+import com.remby.tv.settings.PosterPreset
+import com.remby.tv.settings.SourcePreset
 
 /**
  * 会话持久化。开机直进首页、不用重新登录，靠的就是这里。
@@ -64,6 +67,24 @@ class Session(context: Context) {
             2 -> "一直关"
             else -> "自动（外语片自动开中文字幕）"
         }
+
+    /** 界面密度预设；AUTO 会在低密度大屏上自动放大布局 */
+    var layoutPreset: String
+        get() = sp.getString("layoutPreset", LayoutPreset.AUTO.name)
+            ?: LayoutPreset.AUTO.name
+        set(v) = sp.edit().putString("layoutPreset", v).apply()
+
+    /** 选源策略预设；AUTO 等价于原有平衡策略 */
+    var sourcePreset: String
+        get() = sp.getString("sourcePreset", SourcePreset.BALANCED.name)
+            ?: SourcePreset.BALANCED.name
+        set(v) = sp.edit().putString("sourcePreset", v).apply()
+
+    /** 海报请求尺寸预设；AUTO 沿用运行时档位与旧默认值 */
+    var posterPreset: String
+        get() = sp.getString("posterPreset", PosterPreset.AUTO.name)
+            ?: PosterPreset.AUTO.name
+        set(v) = sp.edit().putString("posterPreset", v).apply()
 
     /** 上次播放的条目 id，首页焦点停在这张卡上 */
     var lastItemId: String?
