@@ -1,6 +1,7 @@
 package com.remby.tv.api.server
 
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.MediaSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -10,7 +11,7 @@ class JellyfinAdapterTest {
 
     @Test
     fun `profile describes jellyfin semantics`() {
-        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid")
+        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid", deviceId = "dev")
 
         assertEquals(ServerProfile.Kind.JELLYFIN, adapter.profile.kind)
         assertFalse(adapter.profile.imageTagRequired)
@@ -36,7 +37,7 @@ class JellyfinAdapterTest {
             token = "tok",
         )
 
-        assertTrue(url.startsWith("https://example.invalid/Videos/item/stream.mkv?Static=true"))
+        assertTrue(url.startsWith("https://example.invalid/Videos/item/stream.mkv?static=true"))
         assertTrue(url.contains("MediaSourceId=src"))
         assertTrue(url.contains("DeviceId=dev"))
         assertTrue(url.contains("PlaySessionId=sess"))
@@ -44,8 +45,42 @@ class JellyfinAdapterTest {
     }
 
     @Test
+    fun `stream url omits unknown container instead of guessing mkv`() {
+        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid", deviceId = "dev")
+
+        val url = adapter.streamUrl(
+            itemId = "item",
+            mediaSourceId = "src",
+            container = null,
+            playSessionId = null,
+            token = null,
+        )
+
+        assertTrue(url.startsWith("https://example.invalid/Videos/item/stream?static=true"))
+    }
+
+    @Test
+    fun `source url prefers server value then falls back`() {
+        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid", deviceId = "dev")
+
+        val fromServer = MediaSource(id = "src", directStreamUrl = "/Videos/src/stream.mp4")
+        assertEquals(
+            "/Videos/src/stream.mp4",
+            adapter.sourceUrl(fromServer, itemId = "item", playSessionId = null, token = null),
+        )
+
+        val constructed = adapter.sourceUrl(
+            MediaSource(id = "src", container = "mp4"),
+            itemId = "item",
+            playSessionId = null,
+            token = null,
+        )
+        assertTrue(constructed.startsWith("https://example.invalid/Videos/item/stream.mp4"))
+    }
+
+    @Test
     fun `poster url works without image tag`() {
-        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid")
+        val adapter = JellyfinAdapter(baseUrl = "https://example.invalid", deviceId = "dev")
 
         assertEquals(
             "https://example.invalid/Items/i/Images/Primary?quality=88&maxHeight=320",

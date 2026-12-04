@@ -2,9 +2,12 @@ package com.remby.tv.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.remby.tv.BuildConfig
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import java.util.Locale
+import java.util.UUID
 
 /**
  * 会话持久化。开机直进首页、不用重新登录，靠的就是这里。
@@ -13,15 +16,17 @@ class Session(context: Context) {
 
     companion object {
         private const val SP_NAME = "remby_session"
-        const val DEFAULT_SERVER = "https://look.bigmelook.com"
-        const val DEFAULT_DEVICE_ID = "9e4de3fc8a50568d"
+
+        /** 设备 id 长度；和服务端历史格式保持一致（16 位十六进制） */
+        private const val DEVICE_ID_LEN = 16
     }
 
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
 
     var server: String
-        get() = sp.getString("server", DEFAULT_SERVER) ?: DEFAULT_SERVER
+        get() = sp.getString("server", null)
+            ?: BuildConfig.DEFAULT_SERVER
         set(v) = sp.edit().putString("server", v.trim().trimEnd('/')).apply()
 
     var token: String?
@@ -36,10 +41,25 @@ class Session(context: Context) {
         get() = sp.getString("userName", null)
         set(v) = sp.edit().putString("userName", v).apply()
 
-    /** ★ 这个值必须在面板设备白名单里，否则所有接口 403。设置里可改 */
+    /**
+     * 设备 id。服务端可能对设备做白名单，没授权一律 403，所以设置里可改。
+     *
+     * 每台设备一个：第一次读到时生成并落盘，之后一直不变（退出登录也不清）。
+     * 写死一个共用 id 等于把白名单作废 —— 服务端没法按设备限流/封禁/审计。
+     */
     var deviceId: String
-        get() = sp.getString("deviceId", DEFAULT_DEVICE_ID) ?: DEFAULT_DEVICE_ID
+        get() = sp.getString("deviceId", null)?.takeIf { it.isNotBlank() } ?: createDeviceId()
         set(v) = sp.edit().putString("deviceId", v.trim()).apply()
+
+    /** 生成并落盘。只在该设备第一次读 deviceId 时走一次 */
+    private fun createDeviceId(): String {
+        val id = UUID.randomUUID().toString()
+            .replace("-", "")
+            .lowercase(Locale.US)
+            .take(DEVICE_ID_LEN)
+        sp.edit().putString("deviceId", id).apply()
+        return id
+    }
 
     /** 服务端方言；登录时探测一次，默认按 Emby 兼容模式 */
     var serverKind: String

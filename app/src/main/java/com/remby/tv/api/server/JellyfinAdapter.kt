@@ -1,7 +1,7 @@
 package com.remby.tv.api.server
 
-import com.remby.tv.api.EmbyClient
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.MediaSource
 
 /**
  * Jellyfin 服务端实现。
@@ -16,7 +16,7 @@ class JellyfinAdapter private constructor(
     constructor(
         baseUrl: String,
         token: String? = null,
-        deviceId: String = EmbyClient.DEFAULT_DEVICE_ID,
+        deviceId: String,
         deviceName: String = "remby",
     ) : this(EmbyAdapter(baseUrl, token, deviceId, deviceName))
 
@@ -30,6 +30,21 @@ class JellyfinAdapter private constructor(
         directStreamUrl = ServerProfile.DirectStreamUrl.PREFER_SERVER_THEN_CONSTRUCT,
     )
 
+    override fun sourceUrl(
+        src: MediaSource,
+        itemId: String,
+        playSessionId: String?,
+        token: String?,
+    ): String = resolveSourceUrl(profile, src, itemId, playSessionId, token) {
+        streamUrl(
+            itemId = itemId,
+            mediaSourceId = src.id.ifEmpty { itemId },
+            container = src.container,
+            playSessionId = playSessionId,
+            token = token,
+        )
+    }
+
     override fun streamUrl(
         itemId: String,
         mediaSourceId: String,
@@ -37,10 +52,13 @@ class JellyfinAdapter private constructor(
         playSessionId: String?,
         token: String?,
     ): String {
-        val ext = container?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "mkv"
+        // 容器未知时不要瞎填 .mkv：Jellyfin 支持不带扩展名的 static 流，
+        // 填错扩展名会让 Content-Type 和真实容器对不上，ExoPlayer 直接解不出来
+        val ext = container?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val sb = StringBuilder(baseUrl)
-        sb.append("/Videos/").append(itemId).append("/stream.").append(ext)
-        sb.append("?Static=true")
+        sb.append("/Videos/").append(itemId).append("/stream")
+        if (ext != null) sb.append('.').append(ext)
+        sb.append("?static=true")
         sb.append("&MediaSourceId=").append(mediaSourceId)
         sb.append("&DeviceId=").append(deviceId)
         if (!playSessionId.isNullOrEmpty()) sb.append("&PlaySessionId=").append(playSessionId)

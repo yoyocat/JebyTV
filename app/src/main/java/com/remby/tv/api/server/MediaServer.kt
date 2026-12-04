@@ -2,6 +2,7 @@ package com.remby.tv.api.server
 
 import com.remby.tv.api.model.AuthResult
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.PlaybackInfo
 import com.remby.tv.api.model.QueryResult
 
@@ -76,6 +77,20 @@ interface MediaServer {
 
     // URL 构造
     fun absolute(path: String): String
+
+    /**
+     * 这一条源最终拿去播的地址。
+     *
+     * A5：直链怎么选由适配器决定，上层不再出现
+     * 「服务端给了就用、没给就拼」这种假设。
+     */
+    fun sourceUrl(
+        src: MediaSource,
+        itemId: String,
+        playSessionId: String?,
+        token: String?,
+    ): String
+
     fun streamUrl(
         itemId: String,
         mediaSourceId: String,

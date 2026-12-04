@@ -36,7 +36,7 @@ object Net {
 class EmbyClient(
     baseUrl: String,
     var token: String? = null,
-    var deviceId: String = DEFAULT_DEVICE_ID,
+    var deviceId: String,
     var deviceName: String = "remby",
 ) {
     var baseUrl: String = baseUrl.trim().trimEnd('/')
@@ -45,8 +45,6 @@ class EmbyClient(
     val http: OkHttpClient get() = Net.http
 
     companion object {
-        /** 面板已授权的设备 id（由 remby 的 hostname+username 哈希得出） */
-        const val DEFAULT_DEVICE_ID = "9e4de3fc8a50568d"
         const val CLIENT_NAME = "Emby"
         const val CLIENT_VERSION = "4.8.0.80"
     }
@@ -112,8 +110,11 @@ class EmbyClient(
     }
 
     /**
-     * 图片地址。★ 必须带 tag，否则这个面板返回 500（实测）。
-     * tag 为空时返回 null —— 宁可没图，也不要请求出一个 500。
+     * 图片地址。
+     *
+     * ★ 这个面板必须带 tag，否则返回 500（实测）；[requireTag] 就是
+     *   `ServerProfile.imageTagRequired` 的落地点 —— 换到不要求 tag 的服务端时，
+     *   缺 tag 也照样出图，而不是整片没有海报。
      */
     fun imageUrl(
         itemId: String,
@@ -122,14 +123,24 @@ class EmbyClient(
         tag: String? = null,
         maxWidth: Int? = null,
         maxHeight: Int? = null,
+        requireTag: Boolean = true,
     ): String? {
-        if (itemId.isEmpty() || tag.isNullOrEmpty()) return null
+        if (itemId.isEmpty()) return null
+        if (requireTag && tag.isNullOrEmpty()) return null
         val sb = StringBuilder(baseUrl)
         sb.append("/Items/").append(itemId).append("/Images/").append(type)
         if (index != null) sb.append('/').append(index)
-        sb.append("?tag=").append(tag).append("&quality=88")
-        maxWidth?.let { sb.append("&maxWidth=").append(it) }
-        maxHeight?.let { sb.append("&maxHeight=").append(it) }
+        var first = true
+        fun param(name: String, value: Any?) {
+            if (value == null) return
+            if (value is String && value.isEmpty()) return
+            sb.append(if (first) '?' else '&').append(name).append('=').append(value)
+            first = false
+        }
+        param("tag", tag)
+        param("quality", 88)
+        param("maxWidth", maxWidth)
+        param("maxHeight", maxHeight)
         return sb.toString()
     }
 
@@ -140,13 +151,19 @@ class EmbyClient(
      *   以前统一要 480：Coil 只按 2 的幂采样，480 落不回 312，于是一张海报
      *   按 480 解码 —— 每张白占 0.6MB 内存，一屏十几张就是十几 MB。
      */
-    fun posterUrl(item: com.remby.tv.api.model.BaseItem, maxHeight: Int = 320): String? {
+    fun posterUrl(
+        item: com.remby.tv.api.model.BaseItem,
+        maxHeight: Int = 320,
+        requireTag: Boolean = true,
+    ): String? {
         val ownTag = item.imageTags?.get("Primary")
-        if (!ownTag.isNullOrEmpty()) return imageUrl(item.id, "Primary", null, ownTag, maxHeight = maxHeight)
+        if (!ownTag.isNullOrEmpty()) {
+            return imageUrl(item.id, "Primary", null, ownTag, maxHeight = maxHeight, requireTag = requireTag)
+        }
         val seriesId = item.seriesId
         val seriesTag = item.seriesPrimaryImageTag
         if (!seriesId.isNullOrEmpty() && !seriesTag.isNullOrEmpty()) {
-            return imageUrl(seriesId, "Primary", null, seriesTag, maxHeight = maxHeight)
+            return imageUrl(seriesId, "Primary", null, seriesTag, maxHeight = maxHeight, requireTag = requireTag)
         }
         return null
     }
@@ -155,19 +172,23 @@ class EmbyClient(
      * 横版缩略图（继续观看那一行用）。
      * 优先自己的 Thumb → 父级 Thumb → Backdrop → 最后退回海报（会被裁，但至少有图）
      */
-    fun thumbUrl(item: com.remby.tv.api.model.BaseItem, maxWidth: Int = 480): String? {
+    fun thumbUrl(
+        item: com.remby.tv.api.model.BaseItem,
+        maxWidth: Int = 480,
+        requireTag: Boolean = true,
+    ): String? {
         item.imageTags?.get("Thumb")?.takeIf { it.isNotEmpty() }?.let { tag ->
-            return imageUrl(item.id, "Thumb", null, tag, maxWidth = maxWidth)
+            return imageUrl(item.id, "Thumb", null, tag, maxWidth = maxWidth, requireTag = requireTag)
         }
         val parentId = item.parentThumbItemId
         val parentTag = item.parentThumbImageTag
         if (!parentId.isNullOrEmpty() && !parentTag.isNullOrEmpty()) {
-            return imageUrl(parentId, "Thumb", null, parentTag, maxWidth = maxWidth)
+            return imageUrl(parentId, "Thumb", null, parentTag, maxWidth = maxWidth, requireTag = requireTag)
         }
         item.backdropImageTags?.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { tag ->
-            return imageUrl(item.id, "Backdrop", 0, tag, maxWidth = maxWidth)
+            return imageUrl(item.id, "Backdrop", 0, tag, maxWidth = maxWidth, requireTag = requireTag)
         }
-        return posterUrl(item, maxHeight = maxWidth)
+        return posterUrl(item, maxHeight = maxWidth, requireTag = requireTag)
     }
 }
 

@@ -4,6 +4,7 @@ import com.remby.tv.api.EmbyApi
 import com.remby.tv.api.EmbyClient
 import com.remby.tv.api.model.AuthResult
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.PlaybackInfo
 import com.remby.tv.api.model.QueryResult
 
@@ -16,7 +17,7 @@ import com.remby.tv.api.model.QueryResult
 class EmbyAdapter(
     baseUrl: String,
     token: String? = null,
-    deviceId: String = EmbyClient.DEFAULT_DEVICE_ID,
+    deviceId: String,
     deviceName: String = "remby",
 ) : MediaServer {
 
@@ -110,6 +111,21 @@ class EmbyAdapter(
 
     override fun absolute(path: String): String = client.absolute(path)
 
+    override fun sourceUrl(
+        src: MediaSource,
+        itemId: String,
+        playSessionId: String?,
+        token: String?,
+    ): String = resolveSourceUrl(profile, src, itemId, playSessionId, token) {
+        streamUrl(
+            itemId = itemId,
+            mediaSourceId = src.id.ifEmpty { itemId },
+            container = src.container,
+            playSessionId = playSessionId,
+            token = token,
+        )
+    }
+
     override fun streamUrl(
         itemId: String,
         mediaSourceId: String,
@@ -119,8 +135,8 @@ class EmbyAdapter(
     ): String = client.streamUrl(itemId, mediaSourceId, container, playSessionId, token)
 
     override fun posterUrl(item: BaseItem, maxHeight: Int): String? =
-        client.posterUrl(item, maxHeight)
+        client.posterUrl(item, maxHeight, requireTag = profile.imageTagRequired)
 
     override fun thumbUrl(item: BaseItem, maxWidth: Int): String? =
-        client.thumbUrl(item, maxWidth)
+        client.thumbUrl(item, maxWidth, requireTag = profile.imageTagRequired)
 }

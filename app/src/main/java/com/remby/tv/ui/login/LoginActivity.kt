@@ -237,8 +237,9 @@ class LoginActivity : Activity() {
                 App.repo.invalidate()
 
                 if (deviceNote != null) {
-                    // 登录本身没问题，但设备没开通。先让他进去，首页会给明确提示
-                    setStatus(deviceNote)
+                    // 登录本身没问题，但设备没开通。先把 ID 亮出来 —— 老人找不到设置里的那一项，
+                    // 让他照着屏幕念给服务商听就行
+                    setStatus("$deviceNote\n设备 ID：${App.session.deviceId}")
                     btnLogin.postDelayed({ goHome() }, 1600L)
                 } else {
                     setStatus("登录成功")
