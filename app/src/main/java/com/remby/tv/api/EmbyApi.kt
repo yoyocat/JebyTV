@@ -8,6 +8,10 @@ import com.remby.tv.api.model.QueryResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -138,6 +142,7 @@ class EmbyApi(private val client: EmbyClient) {
         searchTerm: String? = null,
         startIndex: Int = 0,
         limit: Int = 60,
+        extra: Map<String, String> = emptyMap(),
     ): QueryResult {
         val sb = StringBuilder("/Users/$userId/Items?")
         sb.append("Recursive=").append(recursive)
@@ -149,7 +154,25 @@ class EmbyApi(private val client: EmbyClient) {
         if (!parentId.isNullOrEmpty()) sb.append("&ParentId=").append(parentId)
         if (!includeTypes.isNullOrEmpty()) sb.append("&IncludeItemTypes=").append(includeTypes)
         if (!searchTerm.isNullOrEmpty()) sb.append("&SearchTerm=").append(Uri.encode(searchTerm))
+        // 筛选条件：Filters= / Genres= / AudioLanguages= / Min(Max)PremiereDate=
+        // 统一走 extra，不再一个个加形参 —— 筛选项以后还会长
+        extra.forEach { (k, v) ->
+            if (v.isNotEmpty()) sb.append('&').append(k).append('=').append(Uri.encode(v))
+        }
         return getJson(sb.toString())
+    }
+
+    /**
+     * 某个媒体库里有哪些类型（喜剧 / 恐怖 / 动作 …）。
+     *
+     * 面板没有 /Items/Filters（实测 404），只能走 /Genres。返回值只用到 Name。
+     */
+    suspend fun genres(userId: String, parentId: String): List<String> {
+        val text = raw("/Genres?UserId=$userId&ParentId=$parentId&Recursive=true", "GET")
+        val root = json.parseToJsonElement(text).jsonObject
+        return root["Items"]?.jsonArray?.mapNotNull {
+            it.jsonObject["Name"]?.jsonPrimitive?.contentOrNull
+        }.orEmpty()
     }
 
     // ---------------------------------------------------------------- 播放

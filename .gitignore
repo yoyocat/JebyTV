@@ -21,13 +21,14 @@ tools/_nl
 tools/*.aar
 tools/*.log
 
-# ---- 一次性探测脚本（里面带着服务器账号密码，不进版本库）----
-tools/probe*.ps1
+# ---- 一次性探测脚本（会读 tools/auth.json 里的登录凭据，不进版本库）----
+tools/probe*
 tools/dl*.ps1
 tools/token.txt
 tools/testurls.txt
 # curl 拿到的 access token / 用户 id 也属于这类，别进版本库
 tools/*.txt
+tools/*.tmp
 
 # ---- 构建/工具产生的临时文件 ----
 .kotlin/

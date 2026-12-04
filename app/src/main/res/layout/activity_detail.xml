@@ -59,25 +59,58 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:lineSpacingExtra="6dp"
-                android:maxLines="7"
+                android:maxLines="6"
                 android:paddingTop="18dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="19sp" />
 
+            <!--
+              播放按钮。原来 76dp 高、380dp 宽，占了小半屏 —— 老人一眼看过去
+              只有它，反而不知道下面还能改音轨。缩到一行文字大小。
+            -->
             <TextView
                 android:id="@+id/btnPlay"
                 android:layout_width="wrap_content"
-                android:layout_height="76dp"
+                android:layout_height="56dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/btn_bg"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
-                android:minWidth="380dp"
-                android:paddingLeft="40dp"
-                android:paddingRight="40dp"
+                android:minWidth="200dp"
+                android:paddingLeft="32dp"
+                android:paddingRight="32dp"
                 android:text="播放"
                 android:textColor="@color/btn_text"
-                android:textSize="26sp" />
+                android:textSize="22sp" />
+
+            <!--
+              视频 / 音频 / 字幕。默认显示的就是自动挑好的那一条，
+              老人什么都不用动，直接按 OK 播放即可；想换才往下走。
+            -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvPickVideo"
+                    style="@style/PickChip"
+                    android:text="视频" />
+
+                <TextView
+                    android:id="@+id/tvPickAudio"
+                    style="@style/PickChip"
+                    android:layout_marginLeft="12dp"
+                    android:text="音频" />
+
+                <TextView
+                    android:id="@+id/tvPickSubtitle"
+                    style="@style/PickChip"
+                    android:layout_marginLeft="12dp"
+                    android:text="字幕" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 

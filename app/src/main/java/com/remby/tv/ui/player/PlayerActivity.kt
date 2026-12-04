@@ -78,6 +78,15 @@ class PlayerActivity : Activity() {
         private const val E_ID = "item_id"
         private const val E_TITLE = "title"
         private const val E_START = "start_ms"
+        private const val E_SOURCE = "media_source_id"
+        private const val E_AUDIO = "audio_ordinal"
+        private const val E_SUB = "subtitle_ordinal"
+
+        /** 用户在详情页没动过 → 音轨/字幕交给下面的自动逻辑挑 */
+        const val TRACK_AUTO = -1
+
+        /** 用户明确把字幕关掉了（和"没选过"要区分开） */
+        const val SUB_OFF = -2
 
         private const val AUTO_HIDE_MS = 5_000L
         private const val PROGRESS_INTERVAL_MS = 10_000L
@@ -124,11 +133,22 @@ class PlayerActivity : Activity() {
         /** seekTo 之后这段时间内按目标位置显示，别让进度条弹回老位置 */
         private const val SEEK_SETTLE_MS = 1_500L
 
-        fun intentFor(context: Context, itemId: String, title: String, startMs: Long): Intent =
+        fun intentFor(
+            context: Context,
+            itemId: String,
+            title: String,
+            startMs: Long,
+            mediaSourceId: String? = null,
+            audioOrdinal: Int = TRACK_AUTO,
+            subtitleOrdinal: Int = TRACK_AUTO,
+        ): Intent =
             Intent(context, PlayerActivity::class.java).apply {
                 putExtra(E_ID, itemId)
                 putExtra(E_TITLE, title)
                 putExtra(E_START, startMs)
+                putExtra(E_SOURCE, mediaSourceId)
+                putExtra(E_AUDIO, audioOrdinal)
+                putExtra(E_SUB, subtitleOrdinal)
             }
     }
 
@@ -158,6 +178,13 @@ class PlayerActivity : Activity() {
     private var itemId: String = ""
     private var title: String = ""
     private var startMs: Long = 0L
+
+    /** 详情页指定要哪个版本；null = 用第一个 */
+    private var wantSourceId: String? = null
+
+    /** 详情页指定的音轨 / 字幕；TRACK_AUTO = 让下面自己挑 */
+    private var wantAudio: Int = TRACK_AUTO
+    private var wantSub: Int = TRACK_AUTO
 
     private var sources: List<MediaSource> = emptyList()
     private var sourceIndex = 0
@@ -215,10 +242,7 @@ class PlayerActivity : Activity() {
         // 刻度上限写在代码里也设一次，避免哪天 layout 和常量对不上
         seekBar.max = SEEK_MAX
 
-        itemId = intent?.getStringExtra(E_ID).orEmpty()
-        title = intent?.getStringExtra(E_TITLE).orEmpty()
-        startMs = intent?.getLongExtra(E_START, 0L) ?: 0L
-        resumeMs = startMs
+        readIntent(intent)
 
         if (itemId.isEmpty()) {
             showError("参数错误")
@@ -250,10 +274,7 @@ class PlayerActivity : Activity() {
         // singleTask：同一时间只留一个播放器实例
         setIntent(intent)
         releasePlayer()
-        itemId = intent?.getStringExtra(E_ID).orEmpty()
-        title = intent?.getStringExtra(E_TITLE).orEmpty()
-        startMs = intent?.getLongExtra(E_START, 0L) ?: 0L
-        resumeMs = startMs
+        readIntent(intent)
         startedReported = false
         firstFrameSeen = false
         attempts = 0
@@ -265,6 +286,20 @@ class PlayerActivity : Activity() {
         tvError.hide()
         hideLoading()
         prepare()
+    }
+
+    /**
+     * 从 Intent 里取出这次要播什么。
+     * 首次进来和 singleTask 复用（onNewIntent）走的都是这一份，别写两遍。
+     */
+    private fun readIntent(intent: Intent?) {
+        itemId = intent?.getStringExtra(E_ID).orEmpty()
+        title = intent?.getStringExtra(E_TITLE).orEmpty()
+        startMs = intent?.getLongExtra(E_START, 0L) ?: 0L
+        resumeMs = startMs
+        wantSourceId = intent?.getStringExtra(E_SOURCE)
+        wantAudio = intent?.getIntExtra(E_AUDIO, TRACK_AUTO) ?: TRACK_AUTO
+        wantSub = intent?.getIntExtra(E_SUB, TRACK_AUTO) ?: TRACK_AUTO
     }
 
     override fun onStop() {
@@ -304,7 +339,10 @@ class PlayerActivity : Activity() {
                     return@launch
                 }
                 sources = list
-                sourceIndex = 0
+                // 详情页指定了版本就用那个；对不上（服务端换了 id）就退回第一个
+                sourceIndex = wantSourceId
+                    ?.let { id -> list.indexOfFirst { it.id == id } }
+                    ?.takeIf { it >= 0 } ?: 0
                 softLevel = 0
                 attempts = 0
                 startSource()
@@ -533,9 +571,46 @@ class PlayerActivity : Activity() {
 
     private fun onTracksReady() {
         val p = player ?: return
-        val audioCn = applyChineseAudio(p)
-        applySubtitleDecision(p, audioCn)
+
+        // 详情页让用户改过音轨就按他的来，否则走自动（自动那套更懂
+        // 硬解/软解两份轨道该挑哪一份）
+        val audioCn = if (wantAudio >= 0) {
+            applyTrackPick(p, C.TRACK_TYPE_AUDIO, wantAudio)
+            LangPrefs.isChinese(p.audioFormat?.language)
+        } else {
+            applyChineseAudio(p)
+        }
+
+        when {
+            wantSub == SUB_OFF -> disableSubtitles(p)
+            wantSub >= 0 -> applyTrackPick(p, C.TRACK_TYPE_TEXT, wantSub)
+            else -> applySubtitleDecision(p, audioCn)
+        }
         refreshTrackInfo()
+    }
+
+    /**
+     * 按序号选轨。
+     *
+     * 同一条轨可能同时挂在硬解和 FFmpeg 两个渲染器下，所以先找"这个序号能播"的那一组，
+     * 都不行再退回第一个够长的组 —— 不这么做会选到一条渲染器根本不支持的轨。
+     */
+    private fun applyTrackPick(p: ExoPlayer, type: Int, ordinal: Int) {
+        val groups = groupsOf(p, type)
+        if (groups.isEmpty()) return
+        val g = groups.firstOrNull { ordinal < it.length && it.isTrackSupported(ordinal) }
+            ?: groups.firstOrNull { ordinal < it.length }
+            ?: return
+        if (!g.isTrackSelected(ordinal)) overrideTrack(p, g, ordinal)
+    }
+
+    /** 用户明确关掉字幕 */
+    private fun disableSubtitles(p: ExoPlayer) {
+        runCatching {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
     }
 
     private data class TrackRef(val group: Tracks.Group, val index: Int)

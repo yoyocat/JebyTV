@@ -23,4 +23,57 @@
         <item name="android:textSize">19sp</item>
     </style>
 
+    <!--
+      详情页的"视频 / 音频 / 字幕"选择器。
+      一行一个，文字是"标签：当前选中的那条"，选中就是自动挑好的结果。
+    -->
+    <style name="PickChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/chip_bg</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxWidth">420dp</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingLeft">18dp</item>
+        <item name="android:paddingRight">18dp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+    <!--
+      筛选面板顶上的维度名（观看 / 类型 / 年份 / 语言）。
+      不能聚焦，只用来显示"现在在哪一维、这一维选的是什么"。
+    -->
+    <style name="FilterTab">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_marginRight">8dp</item>
+        <item name="android:background">@drawable/tab_bg</item>
+        <item name="android:focusable">false</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:textColor">@color/tab_text</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- 筛选面板里的一行取值 -->
+    <style name="FilterValue">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="android:background">@drawable/filter_value_bg</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingLeft">18dp</item>
+        <item name="android:paddingRight">18dp</item>
+        <item name="android:textColor">@color/filter_value_text</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
 </resources>

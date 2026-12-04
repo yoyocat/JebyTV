@@ -23,6 +23,7 @@ import com.remby.tv.R
 import com.remby.tv.api.EmbyException
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
+import com.remby.tv.data.LibraryFilter
 import com.remby.tv.data.Repo
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.net.LanBridge
@@ -122,6 +123,7 @@ class HomeActivity : Activity() {
         val types: String,
         val recursive: Boolean,
         val sortBy: String,
+        val filter: LibraryFilter = LibraryFilter(),
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -130,6 +132,8 @@ class HomeActivity : Activity() {
     private lateinit var tvGreeting: TextView
     private lateinit var rvTabs: RecyclerView
     private lateinit var menuPanel: ViewGroup
+    private lateinit var miSort: TextView
+    private lateinit var miFilter: TextView
     private lateinit var miSettings: TextView
     private lateinit var tvContinueTitle: TextView
     private lateinit var rvContinue: RecyclerView
@@ -153,13 +157,19 @@ class HomeActivity : Activity() {
     private var tabs: List<TabItem> = emptyList()
     private var currentTabIndex = 0
 
-    /** 焦点停在哪个标签上。菜单关掉之后要把焦点还回去 */
-    private var focusedTabIndex = 0
     private val drillStack = ArrayList<Drill>()
 
     private val pages = HashMap<String, PageState>()
     private val searchState = PageState()
     private var gridKey: String? = null
+
+    /** 每个标签各自的排序 / 过滤，切走再回来还记得。key = TabItem.key */
+    private val tabSort = HashMap<String, String>()
+    private val tabFilter = HashMap<String, LibraryFilter>()
+
+    /** 媒体库 id → 类型名列表。取一次就够，切标签不重取。 */
+    private val genreCache = HashMap<String, List<String>>()
+    private val genreLoading = HashSet<String>()
 
     private lateinit var continueAdapter: ContinueAdapter
     private lateinit var posterAdapter: PosterAdapter
@@ -257,25 +267,40 @@ class HomeActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        // 下拉菜单开着，按键先归它：返回 / 上下都是"收起来"，
-        // 不然焦点会从菜单溜到下面的网格里，菜单还挂在那儿没人管
+        // 下拉菜单开着，按键先归它 —— 不然焦点会从菜单溜到下面的网格里，
+        // 菜单还挂在那儿没人管
         if (topMenuShowing()) {
-            return when (keyCode) {
-                KeyEvent.KEYCODE_BACK,
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN,
-                -> {
+            when (keyCode) {
+                KeyEvent.KEYCODE_BACK -> {
                     hideTopMenu()
-                    true
+                    return true
                 }
 
-                // 只有一个条目，左右没有去处。吃掉，别让焦点溜出去
+                // 菜单是从上面掉下来的：↑ 到顶了才收起，
+                // 不然没法从"设置"往上走到"排序"
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (currentFocus === firstMenuItem()) {
+                        hideTopMenu()
+                        return true
+                    }
+                    return super.onKeyDown(keyCode, event)
+                }
+
+                // ↓ 到底了收起，焦点回到标签条
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (currentFocus === lastMenuItem()) {
+                        hideTopMenu()
+                        return true
+                    }
+                    return super.onKeyDown(keyCode, event)
+                }
+
+                // 单列菜单，左右没有去处。吃掉，别让焦点溜出去
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT,
-                -> true
-
-                else -> super.onKeyDown(keyCode, event)
+                -> return true
             }
+            return super.onKeyDown(keyCode, event)
         }
 
         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -298,10 +323,24 @@ class HomeActivity : Activity() {
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            // 在标签条上按 ←/→ 才算"用户真的在挑标签"。
-            // 系统开机时自动落在第一个格子上的那次焦点变化不算。
             val f = currentFocus
-            if (f != null && isInside(f, rvTabs)) tabStripTouched = true
+            if (f != null && isInside(f, rvTabs)) {
+                // 在标签条上按 ←/→ 才算"用户真的在挑标签"。
+                // 系统开机时自动落在第一个格子上的那次焦点变化不算。
+                tabStripTouched = true
+            }
+            if (f != null && (isInside(f, rvContinue) || isInside(f, rvRecent))) {
+                val rv = if (isInside(f, rvContinue)) rvContinue else rvRecent
+                val pos = rv.getChildAdapterPosition(f)
+                val last = (rv.adapter?.itemCount ?: 0) - 1
+                val left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                // 到两端了别让焦点跑到标签栏 —— 老人会以为自己按错了，
+                // 而且再想回到原来那张卡片就得重新找
+                if ((left && pos <= 0) || (!left && pos >= last)) {
+                    toast(if (left) "已经是最左边了" else "已经是最右边了")
+                    return true
+                }
+            }
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -363,6 +402,8 @@ class HomeActivity : Activity() {
         tvGreeting = findViewById(R.id.tvGreeting)
         rvTabs = findViewById(R.id.rvTabs)
         menuPanel = findViewById(R.id.menuPanel)
+        miSort = findViewById(R.id.miSort)
+        miFilter = findViewById(R.id.miFilter)
         miSettings = findViewById(R.id.miSettings)
         tvContinueTitle = findViewById(R.id.tvContinueTitle)
         rvContinue = findViewById(R.id.rvContinue)
@@ -512,10 +553,7 @@ class HomeActivity : Activity() {
 
     private fun setupTabs() {
         tabAdapter = TabAdapter(
-            onFocus = {
-                focusedTabIndex = it
-                scheduleTabSync()
-            },
+            onFocus = { scheduleTabSync() },
             onClick = { switchTab(it) },
         )
         rvTabs.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -527,6 +565,16 @@ class HomeActivity : Activity() {
             hideTopMenu()
             openSettings()
         }
+        miSort.tvFocusScale(1.02f)
+        miSort.setOnClickListener {
+            hideTopMenu()
+            openSortPicker()
+        }
+        miFilter.tvFocusScale(1.02f)
+        miFilter.setOnClickListener {
+            hideTopMenu()
+            openFilterPanel()
+        }
     }
 
     // ------------------------------------------------------------ 顶栏下拉菜单
@@ -537,14 +585,27 @@ class HomeActivity : Activity() {
      */
     private fun showTopMenu() {
         if (menuPanel.visibility == View.VISIBLE) return
+
+        // 排序 / 过滤只在媒体库上有意义（首页、搜索页没有"列表"可排）
+        val forLibrary = currentTab.isLibrary
+        if (forLibrary) {
+            miSort.show()
+            miFilter.show()
+        } else {
+            miSort.hide()
+            miFilter.hide()
+        }
+
         menuPanel.alpha = 0f
         menuPanel.translationY = -dp(10).toFloat()
         menuPanel.show()
         menuPanel.animate().alpha(1f).translationY(0f).setDuration(130L).start()
+
         // 面板刚从 gone 变 visible，这一帧还没测量，requestFocus 可能落空。
         // 落空的话屏幕上就没有任何焦点，遥控器按什么都没反应 —— 必须补一次。
-        if (!miSettings.requestFocus()) {
-            miSettings.post { miSettings.requestFocus() }
+        val first = if (forLibrary) miSort else miSettings
+        if (!first.requestFocus()) {
+            first.post { first.requestFocus() }
         }
     }
 
@@ -554,10 +615,133 @@ class HomeActivity : Activity() {
         menuPanel.hide()
         menuPanel.alpha = 1f
         menuPanel.translationY = 0f
-        focusTab(focusedTabIndex)
+        // 还回"当前显示的"那个标签，不是"最后一个拿到焦点的"那个 ——
+        // 系统在某些时机（弹窗关掉、窗口重建）会自己把焦点丢给标签条第一格，
+        // 那一格也会走 onFocus，按最后聚焦来还就会还到"搜索"上去
+        focusTab(currentTabIndex)
     }
 
     private fun topMenuShowing(): Boolean = menuPanel.visibility == View.VISIBLE
+
+    private fun firstMenuItem(): View = if (miSort.visibility == View.VISIBLE) miSort else miSettings
+
+    private fun lastMenuItem(): View = miSettings
+
+    // ------------------------------------------------------------ 排序
+
+    private val sortOptions = listOf(
+        "SortName" to "名称",
+        "DateCreated" to "最近添加",
+        "ProductionYear" to "年份",
+        "CommunityRating" to "评分",
+    )
+
+    /**
+     * 排序单选弹窗。
+     *
+     * 重取数据放在 onDismiss 里，不放点击回调里：点击回调跑的时候弹窗窗口还在，
+     * 等它真被移除，系统会把焦点还给 Activity 里第一个能聚焦的控件（标签条第一格），
+     * 把我们刚摆好的焦点顶掉。上一版就是这样 —— 选完排序，焦点掉到"搜索"上，
+     * 看着像自己被切走了。
+     */
+    private fun openSortPicker() {
+        val tab = currentTab
+        if (!tab.isLibrary) return
+        val checked = sortOptions.indexOfFirst { it.first == (tabSort[tab.key] ?: "SortName") }
+            .coerceAtLeast(0)
+
+        var picked = -1
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("排序")
+            .setSingleChoiceItems(sortOptions.map { it.second }.toTypedArray(), checked) { d, which ->
+                picked = which
+                d.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnDismissListener {
+            if (picked >= 0) {
+                tabSort[tab.key] = sortOptions[picked].first
+                reloadGridForSortFilter()
+            } else {
+                focusTab(currentTabIndex)
+            }
+        }
+        dlg.show()
+    }
+
+    // ------------------------------------------------------------ 筛选面板
+
+    /*
+     * 筛选走 [FilterDialog]：一个窗口里分四区，← → 换区，↑ ↓ 选值。
+     *
+     * 抄的是 remby（PC 端 TUI）的做法。之前那版是"总面板 → 子面板 → 总面板"的
+     * 三层弹窗，改两个条件要开关三次窗口，每次换窗口系统都要重摆一次焦点。
+     */
+
+    private fun currentFilter(): LibraryFilter =
+        tabFilter[currentTab.key] ?: LibraryFilter()
+
+    private fun openFilterPanel() {
+        val tab = currentTab
+        if (!tab.isLibrary) return
+        val pid = tab.parentId ?: return
+
+        val genres = genreCache[pid]
+        if (genres == null) {
+            // 类型表还没到：先按"只有观看/年份/语言"开面板，类型那一区会显示"全部"，
+            // 同时把请求发出去，下次打开就全了。不拦着用户 —— 少一维总比打不开强
+            loadGenres(pid)
+        }
+
+        FilterDialog(
+            context = this,
+            current = currentFilter(),
+            genres = genres.orEmpty(),
+            onApply = { next ->
+                tabFilter[tab.key] = next
+                reloadGridForSortFilter()
+            },
+        ).show()
+    }
+
+    /** 类型列表按库取一次，之后一直用缓存 */
+    private fun loadGenres(pid: String) {
+        // 用单独的"正在取"集合占位，不能拿空列表占 ——
+        // 空列表本身是个合法结果（这个库真没类型），混在一起会误报"没有类型信息"
+        if (genreCache.containsKey(pid) || !genreLoading.add(pid)) return
+        scope.launch {
+            try {
+                genreCache[pid] = withContext(Dispatchers.IO) { App.repo.genres(pid) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // 取不到就不缓存，下次进筛选再试一次
+            } finally {
+                genreLoading.remove(pid)
+            }
+        }
+    }
+
+    /**
+     * 排序 / 过滤变了，等于换了一个列表 —— 把这一页的旧缓存扔掉重取。
+     * 只扔当前标签的（key 前缀 "tab:<key>:"），别的标签的缓存还留着。
+     */
+    private fun reloadGridForSortFilter() {
+        val prefix = "tab:${currentTab.key}:"
+        pages.keys.filter { it.startsWith(prefix) }.forEach { pages.remove(it) }
+        gridKey = null
+        showCurrentPage()
+        focusTab(currentTabIndex)
+    }
+
+    /** 这个标签当前排序/过滤下，第一页数据是不是已经取过了 */
+    private fun hasCachedGrid(tab: TabItem): Boolean {
+        if (tab.parentId == null) return false
+        val sort = tabSort[tab.key] ?: "SortName"
+        val filter = tabFilter[tab.key] ?: LibraryFilter()
+        return pages["tab:${tab.key}:$sort:${filter.key()}"]?.items?.isNotEmpty() == true
+    }
 
     /**
      * 焦点在标签条上移动时同步页面。
@@ -584,7 +768,11 @@ class HomeActivity : Activity() {
                 return@post
             }
             tabSwitchJob?.cancel()
-            val dwell = if (tabs.getOrNull(idx)?.isLibrary == true) TAB_DWELL_MS else 0L
+            val tab = tabs.getOrNull(idx)
+            // 已经取过数据的标签不用等 —— 等 700ms 是为了省掉"一路划过去"
+            // 那几次白跑的请求，有缓存就没有请求，没必要让人干等
+            val needFetch = tab?.isLibrary == true && !hasCachedGrid(tab)
+            val dwell = if (needFetch) TAB_DWELL_MS else 0L
             tabSwitchJob = scope.launch {
                 if (dwell > 0L) delay(dwell)
                 switchTab(idx)
@@ -780,7 +968,10 @@ class HomeActivity : Activity() {
         }
         val tab = tabs.getOrNull(currentTabIndex) ?: return null
         val pid = tab.parentId ?: return null
-        return GridSpec("tab:${tab.key}", pid, tab.types, true, "SortName")
+        val sort = tabSort[tab.key] ?: "SortName"
+        val filter = currentFilter()
+        // 排序/筛选进 key：换一种组合就是另一份列表，缓存互不干扰
+        return GridSpec("tab:${tab.key}:$sort:${filter.key()}", pid, tab.types, true, sort, filter)
     }
 
     private fun showGridPage() {
@@ -788,6 +979,9 @@ class HomeActivity : Activity() {
         val st = pages.getOrPut(spec.key) { PageState() }
         val switched = gridKey != spec.key
         gridKey = spec.key
+
+        // 类型表顺手取好，等用户按 ↑ → 筛选 → 类型 时就是现成的
+        spec.parentId.takeIf { it.isNotEmpty() }?.let { loadGenres(it) }
 
         // 分集列表只写"第 3 集"，不然 31 张卡片的标题全被截成一样
         gridAdapter.nameFormatter = if (spec.types == "Episode") episodeTitle else displayTitle
@@ -828,6 +1022,7 @@ class HomeActivity : Activity() {
                     sortBy = spec.sortBy,
                     startIndex = start,
                     limit = PAGE_SIZE,
+                    filter = spec.filter,
                 )
             },
             apply = { added, wasReset ->
@@ -1025,7 +1220,14 @@ class HomeActivity : Activity() {
 
     /** 注意：这个方法在请求的 apply 里被调用，那时 loading 还没复位，不能拿它判断 */
     private fun showGridStatus(st: PageState) {
-        if (st.items.isEmpty()) showStatus("这里还没有能播放的内容") else hideStatus()
+        if (st.items.isNotEmpty()) {
+            hideStatus()
+            return
+        }
+        // 挂了过滤还空，是"筛不出东西"，不是"这个库是空的" —— 两句话不能混用，
+        // 不然用户会以为片没了
+        val filtered = gridSpec()?.filter?.active == true
+        showStatus(if (filtered) "没有符合条件的影片" else "这里还没有能播放的内容")
     }
 
     // ------------------------------------------------------------ 首页数据

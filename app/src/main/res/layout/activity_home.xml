@@ -318,6 +318,42 @@
         android:padding="8dp"
         android:visibility="gone">
 
+        <!--
+          排序 / 过滤只在媒体库标签上出现（首页、搜索页没有"列表"可排）。
+          默认 GONE，showTopMenu 里按当前标签决定显示不显示。
+        -->
+        <TextView
+            android:id="@+id/miSort"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/tab_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:text="排序"
+            android:textColor="@color/menu_item_text"
+            android:textSize="20sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/miFilter"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/tab_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:text="筛选"
+            android:textColor="@color/menu_item_text"
+            android:textSize="20sp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/miSettings"
             android:layout_width="200dp"

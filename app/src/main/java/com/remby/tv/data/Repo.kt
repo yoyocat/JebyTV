@@ -184,9 +184,32 @@ class Repo(private val session: Session) {
         sortBy: String = "SortName",
         startIndex: Int = 0,
         limit: Int = 60,
+        filter: LibraryFilter = LibraryFilter(),
     ): QueryResult {
         val uid = session.userId ?: return QueryResult()
-        return api.items(uid, parentId, includeTypes, recursive, sortBy, null, startIndex, limit)
+        return api.items(
+            userId = uid,
+            parentId = parentId,
+            includeTypes = includeTypes,
+            recursive = recursive,
+            sortBy = sortBy,
+            startIndex = startIndex,
+            limit = limit,
+            extra = filter.params(),
+        )
+    }
+
+    /** 这个媒体库里有哪些类型。用来填"筛选 → 类型"那张表。 */
+    suspend fun genres(parentId: String): List<String> {
+        val uid = session.userId ?: return emptyList()
+        val raw = api.genres(uid, parentId)
+        // 这个库的类型是混着标的：中文 22 个（动作/喜剧/…）+ 零星几个英文残留
+        // （Action / Crime / Adventure，每个只有一两条片子）。中文排前面，
+        // 老人不用先翻过一堆看不懂的英文才找到"喜剧"。
+        return raw.sortedWith(
+            compareBy<String> { g -> if (g.any { it.code in 0x4E00..0x9FFF }) 0 else 1 }
+                .thenBy { it },
+        )
     }
 
     suspend fun search(term: String, startIndex: Int = 0, limit: Int = 60): QueryResult {
