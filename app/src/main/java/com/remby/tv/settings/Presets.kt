@@ -10,6 +10,7 @@ package com.remby.tv.settings
 enum class LayoutPreset(val label: String) {
     AUTO("自动（推荐）"),
     COMPACT("紧凑（1080p）"),
+    MEDIUM("中等（4K 1.5x）"),
     LARGE("大屏（4K 低密度）"),
     ;
 

@@ -37,6 +37,21 @@ class PresetTest {
     }
 
     @Test
+    fun `auto uses medium scale at 4k density 1_5`() {
+        val p = DisplayProfile.resolve(3840, 1.5f, LayoutPreset.AUTO)
+        assertEquals(1.25f, p.scale)
+        assertFalse(p.lowDensityLarge)
+        assertTrue(p.gridSpan > DisplayProfile.BASE_SPAN)
+    }
+
+    @Test
+    fun `medium preset can be forced`() {
+        val p = DisplayProfile.resolve(3840, 1f, LayoutPreset.MEDIUM)
+        assertEquals(1.25f, p.scale)
+        assertTrue(p.gridSpan > DisplayProfile.BASE_SPAN)
+    }
+
+    @Test
     fun `compact preset disables automatic enlargement`() {
         val p = DisplayProfile.resolve(3840, 1f, LayoutPreset.COMPACT)
         assertEquals(1f, p.scale)
