@@ -87,7 +87,7 @@ enum class PosterPreset(
     val gridHeightPx: Int?,
     val thumbWidthPx: Int?,
 ) {
-    AUTO("自动（当前策略）", null, null, null),
+    AUTO("默认（当前策略）", null, null, null),
     SAVE("省内存", 480, 320, 480),
     CLEAR("清晰", 720, 480, 720),
     SHARP("超清", 1080, 720, 1080),
