@@ -10,6 +10,8 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import com.remby.tv.api.Net
+import com.remby.tv.capability.DeviceCapabilities
+import com.remby.tv.capability.RuntimeProfile
 import com.remby.tv.data.Repo
 import com.remby.tv.data.Session
 import com.remby.tv.ui.home.HomeActivity
@@ -39,6 +41,12 @@ class App : Application(), ImageLoaderFactory {
         lateinit var repo: Repo
             private set
 
+        lateinit var capabilities: DeviceCapabilities
+            private set
+
+        lateinit var runtimeProfile: RuntimeProfile
+            private set
+
         /**
          * 后台任务的公共作用域。用于"Activity 已经销毁但请求还要发完"的场景
          * （比如退出播放器时的最后一次进度回报）。刻意不随 Activity 取消。
@@ -54,6 +62,8 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        capabilities = DeviceCapabilities.detect(this)
+        runtimeProfile = RuntimeProfile.decide(capabilities)
         session = Session(this)
         repo = Repo(session)
         installCrashGuard()
@@ -67,7 +77,7 @@ class App : Application(), ImageLoaderFactory {
         // 25% 可能是一百多 MB 的位图 —— 海报不该占这么多
         .memoryCache {
             MemoryCache.Builder(this)
-                .maxSizePercent(0.12)
+                .maxSizePercent(runtimeProfile.imageCachePercent)
                 .build()
         }
         .build()

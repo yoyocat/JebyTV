@@ -189,7 +189,7 @@ class DetailActivity : Activity() {
     private fun bind(it: BaseItem) {
         item = it
 
-        val poster = App.repo.server.posterUrl(it, 720)
+        val poster = App.repo.server.posterUrl(it, App.runtimeProfile.posterMaxHeight)
         if (poster != null) {
             ivPoster.load(poster) { crossfade(false) }
         }

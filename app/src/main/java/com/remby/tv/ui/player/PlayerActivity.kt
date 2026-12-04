@@ -482,7 +482,12 @@ class PlayerActivity : Activity() {
             // 后两个参数保持默认（起播 2.5s / 卡顿后 5s），别把弱网下的抗抖能力也削掉
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
+                    .setBufferDurationsMs(
+                        App.runtimeProfile.bufferMinMs,
+                        App.runtimeProfile.bufferMaxMs,
+                        2_500,
+                        5_000,
+                    )
                     .build()
             )
             .setHandleAudioBecomingNoisy(true)

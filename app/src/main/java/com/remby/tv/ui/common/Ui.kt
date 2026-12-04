@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.Toast
+import com.remby.tv.App
 
 fun Context.dp(value: Int): Int =
     (value * resources.displayMetrics.density + 0.5f).toInt()
@@ -27,12 +28,15 @@ fun Context.toast(msg: String) {
  * 90ms 足够快，不会有"卡一下"的感觉。
  */
 fun View.tvFocusScale(scale: Float = 1.06f) {
+    val profile = App.runtimeProfile
+    val effectiveScale = profile.focusScale(scale)
+    val duration = profile.focusDurationMs
     setOnFocusChangeListener { v, hasFocus ->
         v.animate().cancel()
         v.animate()
-            .scaleX(if (hasFocus) scale else 1f)
-            .scaleY(if (hasFocus) scale else 1f)
-            .setDuration(90L)
+            .scaleX(if (hasFocus) effectiveScale else 1f)
+            .scaleY(if (hasFocus) effectiveScale else 1f)
+            .setDuration(duration)
             .start()
         v.setSelected(hasFocus)
     }
