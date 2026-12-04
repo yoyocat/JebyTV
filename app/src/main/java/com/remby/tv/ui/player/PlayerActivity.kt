@@ -16,7 +16,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.common.C
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -24,27 +23,25 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DecoderReuseEvaluation
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.LoadEventInfo
-import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.ui.PlayerView
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
-import com.remby.tv.api.Net
 import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.player.Diagnostics
+import com.remby.tv.player.FailureClassifier
+import com.remby.tv.player.FailureKind
+import com.remby.tv.player.PlaybackAttempt
+import com.remby.tv.player.PlaybackPolicy
+import com.remby.tv.player.engine.Media3Config
+import com.remby.tv.player.engine.Media3Engine
+import com.remby.tv.player.engine.PlaybackEngine
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
@@ -52,8 +49,6 @@ import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
-import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
-import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +57,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * 播放页。
@@ -115,7 +109,6 @@ class PlayerActivity : Activity() {
 
         private const val HINT_MS = 900L
         private const val WATCHDOG_MS = 30_000L
-        private const val MAX_ATTEMPTS = 4
 
         /**
          * 进度条刻度的上限，必须和 layout 里的 android:max 一致。
@@ -177,7 +170,8 @@ class PlayerActivity : Activity() {
 
     private var slideAnim: ValueAnimator? = null
 
-    private var player: ExoPlayer? = null
+    private var engine: PlaybackEngine? = null
+    private val player: Player? get() = engine?.player
 
     private var itemId: String = ""
     private var title: String = ""
@@ -193,7 +187,8 @@ class PlayerActivity : Activity() {
     private var sources: List<MediaSource> = emptyList()
     private var sourceIndex = 0
     private var softLevel = 0          // 0 = AUTO，1 = 全 FFmpeg
-    private var attempts = 0
+    private var attempts: List<PlaybackAttempt> = emptyList()
+    private var attemptIndex = 0
     private var playSessionId: String? = null
 
     private var resumeMs: Long = 0L
@@ -296,7 +291,8 @@ class PlayerActivity : Activity() {
         startedReported = false
         firstFrameSeen = false
         renderedThisSource = false
-        attempts = 0
+        attempts = emptyList()
+        attemptIndex = 0
         sourceIndex = 0
         softLevel = 0
         scrubActive = false
@@ -383,7 +379,8 @@ class PlayerActivity : Activity() {
                     ?.let { id -> list.indexOfFirst { it.id == id } }
                     ?.takeIf { it >= 0 } ?: 0
                 softLevel = 0
-                attempts = 0
+                attempts = PlaybackPolicy.plan(list.size, sourceIndex)
+                attemptIndex = 0
                 startSource()
             } catch (e: CancellationException) {
                 throw e
@@ -424,109 +421,32 @@ class PlayerActivity : Activity() {
         // url 尾巴带 api_key，整条打进 logcat 等于把 token 写在日志里
         Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel ${url.substringBefore('?')}")
 
-        val p = buildPlayer(src)
-        player = p
-        playerView.player = p
+        val newEngine = buildEngine(src)
+        engine = newEngine
+        playerView.player = newEngine.player
         trackInfoApplied = false
 
-        p.setMediaItem(buildMediaItem(src, url), resumeMs.coerceAtLeast(0L))
-        applyInitialTrackPrefs(p)
-        p.prepare()
-        p.playWhenReady = true
+        applyInitialTrackPrefs(newEngine.player)
+        newEngine.prepare(buildMediaItem(src, url), resumeMs.coerceAtLeast(0L))
 
         startUiTicker()
         startProgressTicker()
         startWatchdog()
     }
 
-    private fun buildPlayer(src: MediaSource): ExoPlayer {
-        val videoMode = when {
-            softLevel > 0 -> DecoderMode.FFMPEG
-            SourcePicker.videoNeedsFfmpeg(src.videoStream) -> DecoderMode.FFMPEG
-            else -> DecoderMode.AUTO
-        }
-        val audioMode = when {
-            softLevel > 0 -> DecoderMode.FFMPEG
-            SourcePicker.audioNeedsFfmpeg(SourcePicker.preferredAudioStream(src)?.codec) -> DecoderMode.FFMPEG
-            else -> DecoderMode.AUTO
-        }
-
-        val renderers: DefaultRenderersFactory = NextRenderersFactory(this).also { f ->
-            f.setEnableDecoderFallback(true)
-            f.setDecoderManager(DecoderManager(videoMode, audioMode))
-        }
-
-        val token = App.session.token
-        val okFactory = OkHttpDataSource.Factory(Net.http)
-            .setUserAgent(Net.UA)
-            .apply {
-                if (!token.isNullOrEmpty()) {
-                    setDefaultRequestProperties(mapOf("X-Emby-Token" to token))
-                }
-            }
-        val dsFactory = DefaultDataSource.Factory(this, okFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
-
-        val p = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(mediaSourceFactory)
-            // 默认不接管音频焦点：别的 App 一出声，这边还在自顾自放
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                true,
-            )
-            // 默认 LoadControl 往前缓 50 秒。20Mbps 的片源就是 ~125MB，
-            // 这台电视总共 1~2GB 内存，留 30 秒足够扛住抖动。
-            // 后两个参数保持默认（起播 2.5s / 卡顿后 5s），别把弱网下的抗抖能力也削掉
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                        App.runtimeProfile.bufferMinMs,
-                        App.runtimeProfile.bufferMaxMs,
-                        2_500,
-                        5_000,
-                    )
-                    .build()
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-
-        // 出问题时要能查：加载失败、解码器失败都单独记一条
-        p.addAnalyticsListener(object : AnalyticsListener {
-            override fun onLoadError(
-                eventTime: AnalyticsListener.EventTime,
-                loadEventInfo: LoadEventInfo,
-                mediaLoadData: MediaLoadData,
-                error: IOException,
-                wasCanceled: Boolean,
-            ) {
-                Log.w(TAG, "loadError uri=${loadEventInfo.uri} ${error.javaClass.simpleName}: ${error.message}", error)
-            }
-
-            override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
-                Log.w(TAG, "playerError ${error.errorCodeName}", error)
-            }
-
-            override fun onVideoInputFormatChanged(
-                eventTime: AnalyticsListener.EventTime,
-                format: Format,
-                decoderReuseEvaluation: DecoderReuseEvaluation?,
-            ) {
-                Log.i(TAG, "videoFormat ${format.codecs} ${format.width}x${format.height} ${format.sampleMimeType}")
-            }
-
-            override fun onAudioInputFormatChanged(
-                eventTime: AnalyticsListener.EventTime,
-                format: Format,
-                decoderReuseEvaluation: DecoderReuseEvaluation?,
-            ) {
-                Log.i(TAG, "audioFormat ${format.codecs} ${format.sampleMimeType} lang=${format.language}")
-            }
-        })
-
-        p.addListener(object : Player.Listener {
+    private fun buildEngine(src: MediaSource): PlaybackEngine {
+        val config = Media3Config(
+            softwareOnly = softLevel > 0,
+            videoNeedsFfmpeg = SourcePicker.videoNeedsFfmpeg(src.videoStream),
+            audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
+                SourcePicker.preferredAudioStream(src)?.codec,
+            ),
+            bufferMinMs = App.runtimeProfile.bufferMinMs,
+            bufferMaxMs = App.runtimeProfile.bufferMaxMs,
+            token = App.session.token,
+        )
+        val newEngine = Media3Engine(this, config)
+        newEngine.player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 Log.i(TAG, "state=$state dur=${player?.duration} pos=${player?.currentPosition}")
                 when (state) {
@@ -585,7 +505,7 @@ class PlayerActivity : Activity() {
                 onPlaybackFailure(error)
             }
         })
-        return p
+        return newEngine
     }
 
     private fun buildMediaItem(src: MediaSource, url: String): MediaItem {
@@ -608,11 +528,11 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(progressTicker)
         playerView.player = null
-        player?.let { p ->
-            runCatching { p.stop() }
-            runCatching { p.release() }
+        engine?.let { e ->
+            runCatching { e.player.stop() }
+            runCatching { e.close() }
         }
-        player = null
+        engine = null
     }
 
     // ------------------------------------------------------------ 音轨 / 字幕
@@ -624,7 +544,7 @@ class PlayerActivity : Activity() {
      * 字幕：先一律关掉。等拿到轨道列表、知道音轨是不是中文之后，再决定要不要开中文字幕 ——
      *      中文片还叠一层中文字幕纯属碍事，外语片没字幕老人根本看不懂。
      */
-    private fun applyInitialTrackPrefs(p: ExoPlayer) {
+    private fun applyInitialTrackPrefs(p: Player) {
         runCatching {
             val b = p.trackSelectionParameters.buildUpon()
             b.setPreferredAudioLanguages(*LangPrefs.PREFERRED)
@@ -637,7 +557,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun onTracksReady() {
-        val p = player ?: return
+        val p = engine?.player as? ExoPlayer ?: return
 
         // 详情页让用户改过音轨就按他的来，否则走自动（自动那套更懂
         // 硬解/软解两份轨道该挑哪一份）
@@ -662,7 +582,7 @@ class PlayerActivity : Activity() {
      * 同一条轨可能同时挂在硬解和 FFmpeg 两个渲染器下，所以先找"这个序号能播"的那一组，
      * 都不行再退回第一个够长的组 —— 不这么做会选到一条渲染器根本不支持的轨。
      */
-    private fun applyTrackPick(p: ExoPlayer, type: Int, ordinal: Int) {
+    private fun applyTrackPick(p: Player, type: Int, ordinal: Int) {
         val groups = groupsOf(p, type)
         if (groups.isEmpty()) return
         val g = groups.firstOrNull { ordinal < it.length && it.isTrackSupported(ordinal) }
@@ -672,7 +592,7 @@ class PlayerActivity : Activity() {
     }
 
     /** 用户明确关掉字幕 */
-    private fun disableSubtitles(p: ExoPlayer) {
+    private fun disableSubtitles(p: Player) {
         runCatching {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -682,15 +602,15 @@ class PlayerActivity : Activity() {
 
     private data class TrackRef(val group: Tracks.Group, val index: Int)
 
-    private fun groupsOf(p: ExoPlayer, type: Int): List<Tracks.Group> =
+    private fun groupsOf(p: Player, type: Int): List<Tracks.Group> =
         p.currentTracks.groups.filter { it.type == type }
 
-    private fun anyTrackHasLanguage(p: ExoPlayer, type: Int): Boolean =
+    private fun anyTrackHasLanguage(p: Player, type: Int): Boolean =
         groupsOf(p, type).any { g ->
             (0 until g.length).any { !g.getTrackFormat(it).language.isNullOrEmpty() }
         }
 
-    private fun overrideTrack(p: ExoPlayer, g: Tracks.Group, index: Int) {
+    private fun overrideTrack(p: Player, g: Tracks.Group, index: Int) {
         runCatching {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, index))
@@ -765,7 +685,7 @@ class PlayerActivity : Activity() {
      *
      * 中文片再叠一层中文字幕纯属碍事；外语片没字幕老人根本看不懂。
      */
-    private fun applySubtitleDecision(p: ExoPlayer, audioIsChinese: Boolean) {
+    private fun applySubtitleDecision(p: Player, audioIsChinese: Boolean) {
         val mode = App.session.subtitleMode
         if (mode == 2) return
         if (mode == 0 && audioIsChinese) return
@@ -787,7 +707,7 @@ class PlayerActivity : Activity() {
      * PGS/VobSub 这类 Media3 解不了的会被 isTrackSupported 挡掉 —— 选上了也只会黑屏，
      * 不如老实当它没有。
      */
-    private fun findChineseTextTrack(p: ExoPlayer): TrackRef? {
+    private fun findChineseTextTrack(p: Player): TrackRef? {
         for (g in groupsOf(p, C.TRACK_TYPE_TEXT)) {
             for (i in 0 until g.length) {
                 if (!g.isTrackSupported(i)) continue
@@ -815,7 +735,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun refreshTrackInfo() {
-        val p = player ?: return
+        val p = engine?.player as? ExoPlayer ?: return
         val parts = ArrayList<String>(2)
 
         p.audioFormat?.let { f ->
@@ -842,7 +762,7 @@ class PlayerActivity : Activity() {
         tvTrackInfo.text = parts.joinToString(" · ")
     }
 
-    private fun selectedTextFormat(p: ExoPlayer): Format? {
+    private fun selectedTextFormat(p: Player): Format? {
         for (g in p.currentTracks.groups) {
             if (g.type != C.TRACK_TYPE_TEXT || !g.isSelected) continue
             for (i in 0 until g.length) {
@@ -856,45 +776,46 @@ class PlayerActivity : Activity() {
 
     private fun onPlaybackFailure(error: PlaybackException) {
         Log.w(TAG, "onPlaybackFailure ${error.errorCodeName}: ${error.message}", error)
+        val kind = FailureClassifier.classify(error)
         val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
         when {
             httpCode == 403 -> {
+                Diagnostics.record("http 403", FailureKind.SOURCE, sourceIndex, softLevel)
                 showError("这台电视没有播放权限\n请把设备 ID 发给服务商")
                 return
             }
             httpCode == 404 -> {
+                Diagnostics.record("http 404", FailureKind.SOURCE, sourceIndex, softLevel)
                 showError("服务器上找不到这个视频")
                 return
             }
             httpCode != null && httpCode in 500..599 -> {
-                if (sources.size > 1) escalate("服务器出错，换个片源") else showError("服务器忙，稍后再试")
+                if (sources.size > 1) {
+                    escalate("服务器出错，换个片源", FailureKind.NETWORK)
+                } else {
+                    Diagnostics.record("http $httpCode", FailureKind.NETWORK, sourceIndex, softLevel)
+                    showError("服务器忙，稍后再试")
+                }
                 return
             }
         }
-        escalate(error.errorCodeName)
+        escalate(error.errorCodeName, kind)
     }
 
-    /** 降级链：AUTO → FFmpeg 软解 → 下一个片源 → 放弃 */
-    private fun escalate(reason: String) {
-        if (attempts >= MAX_ATTEMPTS) {
+    /** 有界降级：按 PlaybackPolicy 生成的序列逐步推进，绝不无限重试 */
+    private fun escalate(reason: String, kind: FailureKind = FailureKind.UNKNOWN) {
+        Diagnostics.record(reason, kind, sourceIndex, softLevel)
+        if (attemptIndex + 1 >= attempts.size) {
             showError("这部片子暂时播不了\n换一部试试吧")
             return
         }
-        attempts++
-
+        val next = attempts[++attemptIndex]
         // ★ 这里是从播放器回调里进来的，不能在回调里直接 release 播放器
         ui.post {
             if (destroyed) return@post
-            if (softLevel == 0) {
-                softLevel = 1
-                startSource()
-            } else if (sourceIndex + 1 < sources.size) {
-                sourceIndex++
-                softLevel = 0
-                startSource()
-            } else {
-                showError("这部片子暂时播不了\n换一部试试吧")
-            }
+            sourceIndex = next.sourceIndex
+            softLevel = next.softLevel
+            startSource()
         }
     }
 
@@ -903,10 +824,9 @@ class PlayerActivity : Activity() {
     private val watchdog = Runnable {
         // 判"这一个播放器"出没出画，不能拿 firstFrameSeen（那是整个 Activity 的）
         if (renderedThisSource || destroyed) return@Runnable
-        // 30 秒还没出画面：先换软解试一次；软解也不行就交给 escalate 换源
+        // 30 秒还没出画面：先换软解试一次；软解也不行就继续等，别反复重建
         if (softLevel == 0) {
-            softLevel = 1
-            startSource()
+            escalate("watchdog: no first frame", FailureKind.UNKNOWN)
         } else {
             // 还在等，别让转圈圈停下 —— 停下了就变成"黑屏卡死"的样子
             updateLoadingText("网络有点慢，正在继续加载…")
@@ -1180,7 +1100,7 @@ class PlayerActivity : Activity() {
      * seekTo 之后播放器要几百毫秒才真的跳过去，这段时间按目标位置显示。
      * 不这么做的话，按完 OK 进度条会先弹回老位置、再"嗖"地跳回来。
      */
-    private fun livePositionMs(p: ExoPlayer): Long {
+    private fun livePositionMs(p: Player): Long {
         val now = SystemClock.uptimeMillis()
         if (lastSeekTargetMs >= 0L && now - lastSeekIssuedAt < SEEK_SETTLE_MS) return lastSeekTargetMs
         return p.currentPosition.coerceAtLeast(0L)
