@@ -12,13 +12,20 @@
         android:clipToPadding="false"
         android:orientation="vertical"
         android:paddingLeft="26dp"
-        android:paddingTop="16dp"
+        android:paddingTop="12dp"
         android:paddingRight="26dp"
         android:paddingBottom="12dp">
 
+        <!--
+          顶部工具条：问候语 + 分页 + 设置。
+          内容区拿到焦点时整条淡到 50%，回到工具条再亮起来 ——
+          既不挡内容，也不用担心"藏起来之后焦点掉哪儿去了"。
+        -->
         <LinearLayout
+            android:id="@+id/topBar"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
+            android:clipChildren="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -26,93 +33,189 @@
                 android:id="@+id/tvGreeting"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginRight="22dp"
+                android:ellipsize="end"
+                android:maxWidth="260dp"
+                android:maxLines="1"
                 android:textColor="@color/text_primary"
-                android:textSize="32sp" />
+                android:textSize="24sp" />
 
-            <View
+            <!--
+              分页标签由服务器的媒体库生成，数量不定（这台服务器有 12 个库），
+              一条塞不下，所以用横向列表：焦点移出右边时自己滚过去。
+            -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvTabs"
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:focusable="false"
+                android:overScrollMode="never"
+                android:paddingLeft="2dp"
+                android:paddingRight="8dp" />
 
             <TextView
                 android:id="@+id/tvSettings"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
                 android:background="@drawable/btn_bg"
                 android:clickable="true"
                 android:focusable="true"
-                android:paddingLeft="20dp"
-                android:paddingTop="8dp"
-                android:paddingRight="20dp"
-                android:paddingBottom="8dp"
+                android:gravity="center"
+                android:paddingLeft="18dp"
+                android:paddingRight="18dp"
                 android:text="设置"
                 android:textColor="@color/btn_text"
-                android:textSize="18sp" />
+                android:textSize="17sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvContinueTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_marginLeft="10dp"
-            android:gravity="bottom"
-            android:text="继续观看"
-            android:textColor="@color/text_primary"
-            android:textSize="21sp" />
-
-        <!--
-          这里的 10dp 内边距是给"聚焦放大"留的余量：
-          卡片聚焦时放大 1.05 倍，会向四周各溢出约 5dp。列表如果把子项裁在内容区里，
-          第一张卡片的上边和左边就会被切掉，只剩右边和下边（实测就是这样）。
-          clipToPadding=false 允许子项画进这块内边距，边框才完整。
-        -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvContinue"
+        <FrameLayout
+            android:id="@+id/content"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="0.85"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="horizontal"
-            android:paddingLeft="10dp"
-            android:paddingTop="10dp"
-            android:paddingRight="10dp" />
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:clipChildren="false">
 
-        <TextView
-            android:id="@+id/tvRecentTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_marginLeft="10dp"
-            android:gravity="bottom"
-            android:text="最近添加"
-            android:textColor="@color/text_primary"
-            android:textSize="21sp" />
+            <!-- 首页：继续观看 + 最近添加 -->
+            <LinearLayout
+                android:id="@+id/pageHome"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:orientation="vertical">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvRecent"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1.15"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:orientation="horizontal"
-            android:paddingLeft="10dp"
-            android:paddingTop="10dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="10dp" />
+                <TextView
+                    android:id="@+id/tvContinueTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginLeft="10dp"
+                    android:gravity="bottom"
+                    android:text="继续观看"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp" />
 
+                <!--
+                  10dp 内边距是给"聚焦放大"留的余量：卡片放大 1.05 倍会向四周各溢出约 5dp，
+                  clipToPadding=false 让子项能画进这块余量，第一张卡片的边框才不会被裁掉。
+                -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvContinue"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="0.85"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="horizontal"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp" />
+
+                <TextView
+                    android:id="@+id/tvRecentTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginLeft="10dp"
+                    android:gravity="bottom"
+                    android:text="最近添加"
+                    android:textColor="@color/text_primary"
+                    android:textSize="20sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvRecent"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1.15"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="horizontal"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="8dp" />
+            </LinearLayout>
+
+            <!-- 电影 / 剧集 / 动漫 共用这一个网格 -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvGrid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingLeft="10dp"
+                android:paddingTop="8dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="8dp"
+                android:visibility="gone" />
+
+            <!-- 搜索 -->
+            <LinearLayout
+                android:id="@+id/pageSearch"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/etSearch"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:layout_marginLeft="10dp"
+                    android:layout_marginRight="10dp"
+                    android:background="@drawable/search_bg"
+                    android:focusable="true"
+                    android:hint="输入片名，拼音也行"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:paddingLeft="24dp"
+                    android:paddingRight="24dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_dim"
+                    android:textSize="22sp" />
+
+                <!--
+                  服务端的 SearchTerm 只给 20 条（Limit / StartIndex 都改不了），
+                  结果正好满 20 条时提示一句，否则老人会以为"就这么多了"。
+                -->
+                <TextView
+                    android:id="@+id/tvSearchHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="18dp"
+                    android:layout_marginTop="5dp"
+                    android:text="结果较多，只显示前 20 条。再多打几个字更准"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="16sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvSearch"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_weight="1"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="8dp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:lineSpacingExtra="6dp"
+                android:padding="40dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="22sp"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/tvStatus"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:lineSpacingExtra="6dp"
-        android:padding="40dp"
-        android:textColor="@color/text_secondary"
-        android:textSize="22sp"
-        android:visibility="gone" />
-
 </FrameLayout>

@@ -9,6 +9,7 @@ import android.widget.TextView
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
@@ -42,13 +43,24 @@ class LoginActivity : Activity() {
         etServer.setText(App.session.server)
         etUser.setText(App.session.userName.orEmpty())
 
+        // 电视上聚焦输入框不会自动弹键盘，必须显式要一次
+        etServer.autoIme()
+        etUser.autoIme()
+        etPass.autoIme()
+
         btnLogin.tvFocusScale(1.04f)
         btnLogin.setOnClickListener { doLogin() }
         etPass.setOnEditorActionListener { _, _, _ ->
             doLogin()
             true
         }
-        etUser.requestFocus()
+
+        // 服务器地址空着 = 第一次用，焦点给第一格；否则直接跳到密码
+        when {
+            App.session.server.isEmpty() -> etServer.requestFocus()
+            etPass.text.isEmpty() && etUser.text.isNotEmpty() -> etPass.requestFocus()
+            else -> etUser.requestFocus()
+        }
     }
 
     override fun onDestroy() {

@@ -31,6 +31,40 @@ class ContinueAdapter(
 
     fun itemAt(pos: Int): BaseItem? = data.getOrNull(pos)
 
+    /**
+     * 只把进度条的数值刷新成最新的，不动顺序、不整体重绑。
+     * 从播放器回来时用 —— 列表不"刷一下"，但卡片上的进度是新的。
+     */
+    fun refreshProgress(latest: List<BaseItem>) {
+        if (latest.isEmpty()) return
+        val byId = latest.associateBy { it.id }
+        for (i in data.indices) {
+            val fresh = byId[data[i].id] ?: continue
+            val oldPos = data[i].userData?.playbackPositionTicks ?: 0L
+            val newPos = fresh.userData?.playbackPositionTicks ?: 0L
+            if (oldPos != newPos) {
+                data[i] = fresh
+                notifyItemChanged(i)
+            }
+        }
+    }
+
+    /**
+     * 从播放器/详情页回来时用：数据没变就只刷进度，变了才整体换。
+     *
+     * 只刷进度不会触发重排，焦点留在原处；看完的片子会从列表里消失，
+     * 那时才真的重建一次。
+     */
+    fun syncFrom(latest: List<BaseItem>) {
+        val sameShape = latest.size == data.size &&
+            latest.indices.all { latest[it].id == data[it].id }
+        if (!sameShape) {
+            submit(latest)
+            return
+        }
+        refreshProgress(latest)
+    }
+
     override fun getItemCount(): Int = data.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {

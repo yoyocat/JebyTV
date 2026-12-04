@@ -27,14 +27,25 @@
             android:textColor="@color/text_secondary"
             android:textSize="20sp" />
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="6dp"
+            android:text="选中哪一格，键盘自己会出来"
+            android:textColor="@color/text_dim"
+            android:textSize="17sp" />
+
         <EditText
             android:id="@+id/etServer"
             android:layout_width="760dp"
             android:layout_height="64dp"
-            android:layout_marginTop="36dp"
+            android:layout_marginTop="30dp"
+            android:background="@drawable/search_bg"
             android:hint="服务器地址"
             android:imeOptions="actionNext"
             android:inputType="textUri"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_dim"
@@ -44,23 +55,36 @@
             android:id="@+id/etUser"
             android:layout_width="760dp"
             android:layout_height="64dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/search_bg"
             android:hint="用户名"
             android:imeOptions="actionNext"
-            android:inputType="text"
+            android:inputType="textVisiblePassword"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_dim"
             android:textSize="24sp" />
 
+        <!--
+            密码用 textVisiblePassword 而不是 textPassword，两个原因：
+            1. 中文输入法（电视上装的是搜狗）看到 textPassword 仍会走拼音，
+               打个 wyy123 出来一串汉字；这个类型会让输入法直接进英文键盘。
+            2. 明文显示。遥控器一个键一个键敲，看不见自己打了什么就一定会打错，
+               家里电视也没别人看。
+        -->
         <EditText
             android:id="@+id/etPass"
             android:layout_width="760dp"
             android:layout_height="64dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/search_bg"
             android:hint="密码"
             android:imeOptions="actionDone"
-            android:inputType="textPassword"
+            android:inputType="textVisiblePassword"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
             android:singleLine="true"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_dim"
@@ -70,7 +94,7 @@
             android:id="@+id/btnLogin"
             android:layout_width="wrap_content"
             android:layout_height="72dp"
-            android:layout_marginTop="36dp"
+            android:layout_marginTop="30dp"
             android:background="@drawable/btn_bg"
             android:clickable="true"
             android:focusable="true"

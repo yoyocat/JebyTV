@@ -1,11 +1,17 @@
 package com.remby.tv.data
 
+import android.os.SystemClock
 import com.remby.tv.api.EmbyApi
 import com.remby.tv.api.EmbyClient
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.QueryResult
+import com.remby.tv.api.model.UserData
 
 /**
  * 业务数据入口。Session 变了（换服务器 / 换设备 id / 重新登录）就重建 client。
+ *
+ * 首页数据在这里做内存缓存：从详情页/播放器返回时直接复用，不再重新请求。
+ * 老人按返回看到列表"刷一下"会以为按错了，而且重新加载会丢焦点。
  */
 class Repo(private val session: Session) {
 
@@ -32,7 +38,11 @@ class Repo(private val session: Session) {
     val client: EmbyClient get() = ensure().first
     val api: EmbyApi get() = ensure().second
 
-    fun invalidate() = synchronized(this) { cached = null }
+    fun invalidate() = synchronized(this) {
+        cached = null
+        homeCache = null
+        homeAt = 0L
+    }
 
     // ------------------------------------------------------------ 首页
 
@@ -41,7 +51,18 @@ class Repo(private val session: Session) {
         val recent: List<BaseItem>,
     )
 
-    suspend fun loadHome(): HomeData {
+    /** 缓存多久算过期。正常在首页和详情之间来回，远到不了这个时间 */
+    private val homeTtlMs = 30 * 60_000L
+
+    private var homeCache: HomeData? = null
+    private var homeAt = 0L
+
+    fun cachedHome(): HomeData? = homeCache
+
+    suspend fun loadHome(force: Boolean = false): HomeData {
+        val c = homeCache
+        if (!force && c != null && SystemClock.elapsedRealtime() - homeAt < homeTtlMs) return c
+
         val uid = session.userId ?: return HomeData(emptyList(), emptyList())
         val api = this.api
 
@@ -55,22 +76,121 @@ class Repo(private val session: Session) {
         val resumeIds = resume.map { it.id }.toHashSet()
         val showAll = session.showAll
 
-        val resumeFiltered = resume
-            .filter { (it.userData?.playbackPositionTicks ?: 0L) > 0L }
-            .filter { showAll || SourcePicker.likelyPlayable(it) }
-            .take(12)
+        val data = HomeData(
+            resume = resume
+                .filter { (it.userData?.playbackPositionTicks ?: 0L) > 0L }
+                .filter { showAll || SourcePicker.likelyPlayable(it) }
+                .take(12),
+            recent = recent
+                .filter { it.isPlayableType }
+                .filter { showAll || SourcePicker.likelyPlayable(it) }
+                .filterNot { resumeIds.contains(it.id) }
+                .take(60),
+        )
+        homeCache = data
+        homeAt = SystemClock.elapsedRealtime()
+        return data
+    }
 
-        val recentFiltered = recent
-            .filter { it.isPlayableType }
-            .filter { showAll || SourcePicker.likelyPlayable(it) }
-            .filterNot { resumeIds.contains(it.id) }
-            .take(60)
+    /**
+     * 播放器退出时把进度写进缓存，首页那张卡的进度条立刻就是新的，
+     * 但不用重新请求，也不会重排列表、不会丢焦点。
+     *
+     * 看到 95% 以上就当看完了，直接从"继续观看"里摘掉 ——
+     * 老人不会自己去找哪里"标记已看"，留着只会让他以为没看成。
+     */
+    fun applyLocalProgress(itemId: String, positionTicks: Long) {
+        val c = homeCache ?: return
+        val idx = c.resume.indexOfFirst { it.id == itemId }
+        if (idx < 0) return
+        val old = c.resume[idx]
+        val total = old.runTimeTicks ?: 0L
 
-        return HomeData(resumeFiltered, recentFiltered)
+        val list = ArrayList(c.resume)
+        if (total > 0L && positionTicks >= total * 95 / 100) {
+            list.removeAt(idx)
+            homeCache = c.copy(resume = list)
+            return
+        }
+
+        list[idx] = old.copy(
+            userData = (old.userData ?: UserData()).copy(playbackPositionTicks = positionTicks),
+        )
+        homeCache = c.copy(resume = list)
     }
 
     suspend fun loadItem(itemId: String): BaseItem {
         val uid = session.userId ?: throw IllegalStateException("未登录")
         return api.item(uid, itemId)
+    }
+
+    // ------------------------------------------------------------ 媒体库 / 分类
+
+    /**
+     * 媒体库列表。顶部那排标签就是它生成的，不是写死的。
+     *
+     * 先给内存/本地缓存（开机能立刻画出来），再在后台刷一次 ——
+     * 服务商加了新库，重启应用就能看到。
+     */
+    private var libCache: List<BaseItem>? = null
+
+    fun cachedLibraries(): List<BaseItem>? {
+        libCache?.let { return it }
+        val raw = session.librariesRaw ?: return null
+        val list = raw.lineSequence().mapNotNull { line ->
+            val p = line.split('\t')
+            if (p.size < 3 || p[0].isEmpty()) {
+                null
+            } else {
+                BaseItem(
+                    id = p[0],
+                    name = p[1],
+                    type = "CollectionFolder",
+                    collectionType = p[2].ifEmpty { null },
+                )
+            }
+        }.toList()
+        if (list.isEmpty()) return null
+        libCache = list
+        return list
+    }
+
+    suspend fun libraries(force: Boolean = false): List<BaseItem> {
+        if (!force) cachedLibraries()?.let { return it }
+        val uid = session.userId ?: return emptyList()
+        val all = api.views(uid)
+        // 音乐 / 电子书 / 照片这些这台电视放不了，别占着标签
+        val list = all.filter { playableCollection(it.collectionType) }
+        libCache = list
+        session.librariesRaw = list.joinToString("\n") { "${it.id}\t${it.name}\t${it.collectionType ?: ""}" }
+        return list
+    }
+
+    private fun playableCollection(type: String?): Boolean = when (type?.lowercase()) {
+        "music", "books", "audiobooks", "podcasts", "photos", "playlists", "livetv" -> false
+        else -> true
+    }
+
+    /**
+     * 浏览一个媒体库 / 一个合集。返回服务端原始结果（含 TotalRecordCount）。
+     *
+     * 是否过滤"可能播不了"的条目交给调用方：过滤会让每页实际条数变少，
+     * 分页游标必须按**服务端返回的条数**推进，不能按过滤后的条数。
+     */
+    suspend fun browse(
+        parentId: String?,
+        includeTypes: String,
+        recursive: Boolean = true,
+        sortBy: String = "SortName",
+        startIndex: Int = 0,
+        limit: Int = 60,
+    ): QueryResult {
+        val uid = session.userId ?: return QueryResult()
+        return api.items(uid, parentId, includeTypes, recursive, sortBy, null, startIndex, limit)
+    }
+
+    suspend fun search(term: String, startIndex: Int = 0, limit: Int = 60): QueryResult {
+        val uid = session.userId ?: return QueryResult()
+        return api.items(uid, null, "Movie,Series", true, "SortName", term, startIndex, limit)
     }
 }

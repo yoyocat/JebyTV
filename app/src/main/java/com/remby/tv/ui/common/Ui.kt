@@ -3,6 +3,8 @@ package com.remby.tv.ui.common
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.Toast
 
 fun Context.dp(value: Int): Int =
@@ -40,4 +42,51 @@ fun View.tvFocusScale(scale: Float = 1.06f) {
 fun ViewGroup.allowOverflow() {
     clipChildren = false
     clipToPadding = false
+}
+
+// ------------------------------------------------------------ 软键盘
+
+/**
+ * 弹出系统输入法。
+ *
+ * ★ 电视上聚焦输入框**不会**自动弹键盘 —— 触摸屏是"手指点一下"触发的，
+ *   遥控器没有"点"这个动作。必须显式要一次，否则用户就卡在一个空输入框前面，
+ *   完全不知道下一步该干什么（第一次登录时尤其致命）。
+ *
+ * 延一点再弹：刚 requestFocus 的时候窗口可能还没拿到输入法焦点，直接调会被忽略。
+ */
+fun View.showIme(delayMs: Long = 120L) {
+    postDelayed({ requestIme(3) }, delayMs)
+}
+
+/**
+ * 真正去要键盘。两种失败要分开处理：
+ *  - 还没挂到窗口上（onCreate 里刚 requestFocus）：等下一轮再来；
+ *  - showSoftInput 返回 false，说明窗口还没拿到输入焦点：也再来一次。
+ * 不重试的话，冷启动第一次登录经常"按了没反应"。
+ */
+private fun View.requestIme(retries: Int) {
+    if (!isFocused) return
+    if (!isAttachedToWindow) {
+        if (retries > 0) postDelayed({ requestIme(retries - 1) }, 200L)
+        return
+    }
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        ?: return
+    if (imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)) return
+    if (retries <= 0) return
+    postDelayed({ requestIme(retries - 1) }, 200L)
+}
+
+fun View.hideIme() {
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.hideSoftInputFromWindow(windowToken, 0)
+}
+
+/** 输入框：拿到焦点就弹，按 OK 也弹；焦点走了就收起来，别挡着后面的列表 */
+fun EditText.autoIme() {
+    setOnFocusChangeListener { v, hasFocus ->
+        if (hasFocus) v.showIme() else v.hideIme()
+    }
+    setOnClickListener { it.showIme(0L) }
 }

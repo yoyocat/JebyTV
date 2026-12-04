@@ -36,6 +36,8 @@ data class BaseItem(
     @SerialName("MediaStreams") val mediaStreams: List<MediaStream>? = null,
     @SerialName("Container") val container: String? = null,
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Double? = null,
+    /** 只有媒体库（CollectionFolder）才有：movies / tvshows / boxsets / music ... */
+    @SerialName("CollectionType") val collectionType: String? = null,
 ) {
     val isEpisode: Boolean get() = type.equals("Episode", true)
     val isPlayableType: Boolean

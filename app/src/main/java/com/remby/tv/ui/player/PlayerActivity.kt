@@ -175,6 +175,16 @@ class PlayerActivity : Activity() {
 
     // ---- 进度精调（进度条聚焦）状态 ----
     private var scrubActive = false
+
+    /**
+     * 这次打开控制条之后，到底有没有真的按过左右键。
+     *
+     * 不能再用"指示器和播放位置差多少"来判断：播放一直在往前走，
+     * 打开控制条两秒后再按 OK，差值自然就是 -2 秒，会被误判成"用户调过"，
+     * 于是不关控制条反而往回跳一下。只有按键才算数。
+     */
+    private var scrubMoved = false
+
     private var scrubTargetMs = 0L
     private var scrubDir = 0
     private var scrubHoldStart = 0L
@@ -791,10 +801,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun reportStopped() {
+        val pos = (player?.currentPosition ?: resumeMs).coerceAtLeast(0L)
+        // 先把进度写进首页缓存：返回时那张卡的进度条直接是新的，不用重新拉列表
+        App.repo.applyLocalProgress(itemId, pos.msToTicks())
+
         val src = currentSource() ?: return
-        val pos = (player?.currentPosition ?: resumeMs).coerceAtLeast(0L).msToTicks()
         App.bgScope.launch {
-            runCatching { App.repo.api.reportStopped(itemId, src.id, playSessionId, pos) }
+            runCatching { App.repo.api.reportStopped(itemId, src.id, playSessionId, pos.msToTicks()) }
         }
     }
 
@@ -821,14 +834,16 @@ class PlayerActivity : Activity() {
             val dur = p.duration
             if (dur > 0) tvDuration.text = formatDuration(dur)
 
-            // 精调时进度条归用户，别用播放位置覆盖它
-            if (!scrubActive) {
+            // 精调时进度条归用户；但"控制条刚弹出来、还没按过左右键"的话，
+            // 指示器要跟着播放往前走，否则会僵在打开那一刻的位置上，看着像卡住了
+            if (!scrubActive || !scrubMoved) {
                 val pos = livePositionMs(p)
                 tvPosition.text = formatDuration(pos)
                 if (dur > 0) {
                     slideAnim?.cancel()
                     seekBar.progress = progressFor(pos)
                 }
+                if (scrubActive) scrubTargetMs = pos
             }
             updatePlayButton()
             ui.postDelayed(this, UI_TICK_MS)
@@ -864,6 +879,7 @@ class PlayerActivity : Activity() {
     private fun hideControls() {
         controlsVisible = false
         scrubActive = false
+        scrubMoved = false
         tvScrubHint.hide()
         tvPosition.setTextColor(getColor(R.color.text_primary))
         controls.hide()
@@ -890,6 +906,7 @@ class PlayerActivity : Activity() {
             p.currentPosition.coerceAtLeast(0L)
         }
         scrubActive = true
+        scrubMoved = false
         scrubDir = 0
         scrubHoldStart = 0L
         updateScrubUi()
@@ -898,6 +915,15 @@ class PlayerActivity : Activity() {
     private fun moveScrub(dir: Int, repeat: Boolean) {
         val p = player ?: return
         val now = SystemClock.uptimeMillis()
+
+        // 第一次按键：以"此刻"的播放位置为基准。
+        // 打开控制条时记下的位置到现在已经过时了，拿它当基准会莫名往回跳。
+        if (!scrubMoved) {
+            scrubMoved = true
+            scrubTargetMs = livePositionMs(p)
+            scrubDir = 0
+            scrubHoldStart = 0L
+        }
 
         // 只有"一直按住不放"（系统自动重复）才升档。
         // 老人连点 6 下应该走 60 秒，不能因为点得快就当成按住不放、一下跳到 457 秒。
@@ -932,7 +958,7 @@ class PlayerActivity : Activity() {
         if (dur > 0L) slideProgressTo(progressFor(scrubTargetMs))
 
         val delta = scrubDelta()
-        tvScrubHint.text = if (kotlin.math.abs(delta) < 1_000L) {
+        tvScrubHint.text = if (!scrubMoved || kotlin.math.abs(delta) < 1_000L) {
             // 不要用 ◀ ▶ ← → 这类符号：电视的默认字体里没有，会渲染成两个豆腐块
             "按左右键调整位置　　返回关闭"
         } else {
@@ -1177,9 +1203,8 @@ class PlayerActivity : Activity() {
                     return true
                 }
                 if (scrubActive) {
-                    val delta = scrubDelta()
-                    if (kotlin.math.abs(delta) < 1_000L) {
-                        // 没动过指示器，就当"确认关闭"，别白白跳一次
+                    // 没按过左右键 = 只是"弹出来看一眼"，OK 就是关掉它，不跳
+                    if (!scrubMoved) {
                         hideControls()
                         return true
                     }
@@ -1244,9 +1269,8 @@ class PlayerActivity : Activity() {
                 if (!down) return true
                 // 返回键的三层：取消调整 → 收起控制条 → 退出播放
                 if (scrubActive) {
-                    val delta = scrubDelta()
-                    if (kotlin.math.abs(delta) < 1_000L) {
-                        // 指示器没动过，那就只是关掉控制条
+                    // 没动过指示器，那就只是关掉控制条
+                    if (!scrubMoved) {
                         hideControls()
                         return true
                     }

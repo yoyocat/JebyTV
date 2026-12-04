@@ -65,6 +65,36 @@ class Session(context: Context) {
         get() = sp.getString("lastItemId", null)
         set(v) = sp.edit().putString("lastItemId", v).apply()
 
+    /**
+     * 媒体库列表的本地副本（id \t 名字 \t 类型，一行一个）。
+     * 开机时先拿它把顶部标签画出来，再去后台刷新。
+     */
+    var librariesRaw: String?
+        get() = sp.getString("libraries", null)
+        set(v) = sp.edit().putString("libraries", v).apply()
+
+    /**
+     * 被藏起来的媒体库 id（逗号分隔）。
+     *
+     * 这台服务器有 12 个库，一屏标签条放不下，老人要划好几下才找得到。
+     * 用不上的库（相声小品、演唱会…）在设置里关掉就行。
+     */
+    private var hiddenLibraries: String
+        get() = sp.getString("hiddenLibraries", "").orEmpty()
+        set(v) = sp.edit().putString("hiddenLibraries", v).apply()
+
+    fun isLibraryHidden(id: String): Boolean =
+        hiddenLibraries.split(',').any { it.trim() == id }
+
+    fun setLibraryHidden(id: String, hidden: Boolean) {
+        val ids = hiddenLibraries.split(',').filter { it.isNotBlank() }.toMutableSet()
+        if (hidden) ids.add(id) else ids.remove(id)
+        hiddenLibraries = ids.joinToString(",")
+    }
+
+    val hiddenLibraryCount: Int
+        get() = hiddenLibraries.split(',').count { it.isNotBlank() }
+
     val isLoggedIn: Boolean
         get() = !token.isNullOrEmpty() && !userId.isNullOrEmpty()
 
