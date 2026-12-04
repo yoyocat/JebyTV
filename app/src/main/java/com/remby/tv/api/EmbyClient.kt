@@ -133,8 +133,14 @@ class EmbyClient(
         return sb.toString()
     }
 
-    /** 竖版海报。剧集没有自己的图时退到所属剧集（Series） */
-    fun posterUrl(item: com.remby.tv.api.model.BaseItem, maxHeight: Int = 480): String? {
+    /**
+     * 竖版海报。剧集没有自己的图时退到所属剧集（Series）。
+     *
+     * ★ maxHeight 要贴着卡片实际高度要。卡片只有 156dp（2 倍屏 ≈ 312px），
+     *   以前统一要 480：Coil 只按 2 的幂采样，480 落不回 312，于是一张海报
+     *   按 480 解码 —— 每张白占 0.6MB 内存，一屏十几张就是十几 MB。
+     */
+    fun posterUrl(item: com.remby.tv.api.model.BaseItem, maxHeight: Int = 320): String? {
         val ownTag = item.imageTags?.get("Primary")
         if (!ownTag.isNullOrEmpty()) return imageUrl(item.id, "Primary", null, ownTag, maxHeight = maxHeight)
         val seriesId = item.seriesId

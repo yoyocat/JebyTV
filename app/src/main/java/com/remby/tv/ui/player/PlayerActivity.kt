@@ -16,6 +16,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.common.C
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -27,6 +28,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -52,8 +54,10 @@ import com.remby.tv.util.msToTicks
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -194,7 +198,21 @@ class PlayerActivity : Activity() {
 
     private var resumeMs: Long = 0L
     private var startedReported = false
+
+    /** 本次 Activity 出过画没有 —— 决定缓冲圈要不要延迟 400ms 再显示 */
     private var firstFrameSeen = false
+
+    /**
+     * **当前这个播放器实例**出过画没有。
+     *
+     * 换源/换解码器时必须清零：不然看门狗第一行就 return，
+     * 新起的播放器如果一直不出画面，就再也没人管它了（黑屏卡死）。
+     */
+    private var renderedThisSource = false
+
+    /** prepare 的协程。singleTask 复用时要取消上一次，见 prepare() */
+    private var prepareJob: Job? = null
+
     private var trackInfoApplied = false
     private var controlsVisible = false
     private var lastSeekAt = 0L
@@ -277,6 +295,7 @@ class PlayerActivity : Activity() {
         readIntent(intent)
         startedReported = false
         firstFrameSeen = false
+        renderedThisSource = false
         attempts = 0
         sourceIndex = 0
         softLevel = 0
@@ -304,9 +323,25 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        // 看门狗和两个 ticker 都挂在主线程 Handler 上，退到后台照样会跑。
+        // 尤其是看门狗：30 秒后它会 startSource()，而新播放器是 playWhenReady=true ——
+        // 人不在电视机前，画面也能突然出声
+        cancelWatchdog()
+        ui.removeCallbacks(uiTicker)
+        ui.removeCallbacks(progressTicker)
+
         val p = player ?: return
         if (p.isPlaying) p.pause()
         reportProgress(paused = true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 从后台回来接着转：上面 onStop 把三个定时器都停了
+        if (destroyed || player == null) return
+        startUiTicker()
+        startProgressTicker()
+        startWatchdog()
     }
 
     override fun onDestroy() {
@@ -321,8 +356,12 @@ class PlayerActivity : Activity() {
     // ------------------------------------------------------------ 准备
 
     private fun prepare() {
+        // singleTask 复用时会连着进来两次（按 HOME 再点播放）。不取消上一次的话，
+        // 它回来时用的是**已经被覆盖**的 itemId + 自己的 mediaSources，
+        // 会再起一个播放器，playSessionId 也串台
+        prepareJob?.cancel()
         showLoading("正在打开…")
-        scope.launch {
+        prepareJob = scope.launch {
             try {
                 val uid = App.session.userId
                 if (uid.isNullOrEmpty()) {
@@ -346,6 +385,8 @@ class PlayerActivity : Activity() {
                 softLevel = 0
                 attempts = 0
                 startSource()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 showError(friendly(e))
             }
@@ -376,9 +417,12 @@ class PlayerActivity : Activity() {
         // 换源/换解码器前先记住位置
         player?.let { if (it.currentPosition > 0) resumeMs = it.currentPosition }
         releasePlayer()
+        // 新实例还没出过画，看门狗要重新算
+        renderedThisSource = false
 
         showLoading(if (softLevel > 0) "正在换一种解码方式…" else "正在打开…")
-        Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel url=$url")
+        // url 尾巴带 api_key，整条打进 logcat 等于把 token 写在日志里
+        Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel ${url.substringBefore('?')}")
 
         val p = buildPlayer(src)
         player = p
@@ -425,6 +469,22 @@ class PlayerActivity : Activity() {
 
         val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSourceFactory)
+            // 默认不接管音频焦点：别的 App 一出声，这边还在自顾自放
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            // 默认 LoadControl 往前缓 50 秒。20Mbps 的片源就是 ~125MB，
+            // 这台电视总共 1~2GB 内存，留 30 秒足够扛住抖动。
+            // 后两个参数保持默认（起播 2.5s / 卡顿后 5s），别把弱网下的抗抖能力也削掉
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
+                    .build()
+            )
             .setHandleAudioBecomingNoisy(true)
             .build()
 
@@ -499,6 +559,8 @@ class PlayerActivity : Activity() {
 
             /** 画面真的出来了才撤掉转圈 —— STATE_READY 只代表"准备好"，屏幕可能还是黑的 */
             override fun onRenderedFirstFrame() {
+                renderedThisSource = true
+                firstFrameSeen = true
                 hideLoading()
             }
 
@@ -834,7 +896,8 @@ class PlayerActivity : Activity() {
     // ------------------------------------------------------------ 看门狗
 
     private val watchdog = Runnable {
-        if (firstFrameSeen || destroyed) return@Runnable
+        // 判"这一个播放器"出没出画，不能拿 firstFrameSeen（那是整个 Activity 的）
+        if (renderedThisSource || destroyed) return@Runnable
         // 30 秒还没出画面：先换软解试一次；软解也不行就交给 escalate 换源
         if (softLevel == 0) {
             softLevel = 1
@@ -906,6 +969,12 @@ class PlayerActivity : Activity() {
         override fun run() {
             if (destroyed) return
             val p = player ?: return
+            // 控制条收起来时不用刷。一场两小时的片子，这里每秒两次
+            // String.format + SeekBar 重绘，纯属白烧 CPU
+            if (!controlsVisible) {
+                ui.postDelayed(this, UI_TICK_MS)
+                return
+            }
             val dur = p.duration
             if (dur > 0) tvDuration.text = formatDuration(dur)
 
@@ -945,6 +1014,9 @@ class PlayerActivity : Activity() {
         controlsVisible = true
         controls.show()
         resetAutoHide()
+        // 刚弹出来先刷一帧，别等下一个 500ms 周期（那半秒里显示的还是旧时间）
+        ui.removeCallbacks(uiTicker)
+        ui.post(uiTicker)
         // 焦点直接落在进度条上 —— 弹出控制条就是为了"跳一段"，
         // 此时 OK 的含义是"确认跳转"，不是暂停。没有控制条时 OK 才是暂停。
         val focused = if ((player?.duration ?: 0L) > 0L) seekBar.requestFocus() else false

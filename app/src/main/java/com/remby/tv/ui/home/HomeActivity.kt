@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
  *
  * 顶上一排标签是**服务器的媒体库**（`/Users/{id}/Views`）生成的，不是写死的：
  * 这台服务器有 12 个库（电影 / 动漫电影 / 国语剧集 / 纪录片 / 进入二次元！/ ...），
- * 标签条横向滚动。服务商加库、改名，重启应用就能看到。
+ * 标签条横向滚动。服务商加库、改名，下次拉媒体库列表就能看到。
  *
  * 两条原则：
  *  1. 从详情/播放器返回时**不重新加载**，只把进度数字换掉 —— 列表不"刷一下"，焦点也不会丢。
@@ -90,11 +90,20 @@ class HomeActivity : Activity() {
          * 2 秒太久了，等得人以为没反应；700ms 已经够挡住"一路划过去"的连按。
          */
         private const val TAB_DWELL_MS = 700L
+
+        /**
+         * 分页缓存最多留几份。12 个库各一份 + 当前正在看的合集/剧集，
+         * 再留一点余量；超了就先把 drill 淘汰掉（见 trimPages）。
+         */
+        private const val MAX_PAGES = 14
     }
 
     /** 一个分页列表的全部状态。切走再切回来直接复用，不用重头请求 */
     private class PageState {
         val items = ArrayList<BaseItem>()
+
+        /** 已经收进来的 id，用来给服务端重复返回的分页去重 */
+        val ids = HashSet<String>()
         var next = 0
         var total = 0
         var done = false
@@ -123,6 +132,7 @@ class HomeActivity : Activity() {
         val types: String,
         val recursive: Boolean,
         val sortBy: String,
+        val sortOrder: String = "Ascending",
         val filter: LibraryFilter = LibraryFilter(),
     )
 
@@ -152,6 +162,7 @@ class HomeActivity : Activity() {
 
     /** 搜索页的手机输入通道：进搜索页起服务，离开就关 */
     private val searchBridge = LanBridge()
+    private var searchQrJob: Job? = null
 
     private lateinit var tabAdapter: TabAdapter
     private var tabs: List<TabItem> = emptyList()
@@ -159,12 +170,18 @@ class HomeActivity : Activity() {
 
     private val drillStack = ArrayList<Drill>()
 
-    private val pages = HashMap<String, PageState>()
+    /**
+     * 分页缓存。**必须有上限**：每钻一次剧集/合集就多一份 PageState，
+     * 每份几十到几百条 BaseItem（还带着 MediaStreams 和简介），
+     * 逛一晚上能堆出几十 MB —— 这台电视总共才 1~2GB 内存。
+     * accessOrder = true：常用的留着，先淘汰最久没碰过的。
+     */
+    private val pages = object : LinkedHashMap<String, PageState>(16, 0.75f, true) {}
     private val searchState = PageState()
     private var gridKey: String? = null
 
     /** 每个标签各自的排序 / 过滤，切走再回来还记得。key = TabItem.key */
-    private val tabSort = HashMap<String, String>()
+    private val tabSort = HashMap<String, Int>()
     private val tabFilter = HashMap<String, LibraryFilter>()
 
     /** 媒体库 id → 类型名列表。取一次就够，切标签不重取。 */
@@ -178,6 +195,8 @@ class HomeActivity : Activity() {
 
     private var homeShown = false
     private var homeLoading = false
+    private var homeJob: Job? = null
+    private var homeToken: Any? = null
     private var barDimmed = false
     private var wantGridFocus = false
 
@@ -257,6 +276,7 @@ class HomeActivity : Activity() {
             menuPanel.translationY = 0f
         }
         // 后台不留监听端口；回来时 showCurrentPage / onResume 会重新起
+        searchQrJob?.cancel()
         searchBridge.stop()
         super.onPause()
     }
@@ -533,22 +553,42 @@ class HomeActivity : Activity() {
      * 已经在跑就直接复用，别每切一次标签换一个二维码。
      */
     private fun ensureSearchQr() {
-        if (searchBridge.active && searchBridge.mode == LanBridge.Mode.SEARCH) {
-            if (searchQrBlock.visibility == View.VISIBLE) return
-        } else {
-            searchBridge.start(LanBridge.Mode.SEARCH)
-        }
+        if (searchQrJob?.isActive == true) return
+        if (searchBridge.active && searchBridge.mode == LanBridge.Mode.SEARCH &&
+            searchQrBlock.visibility == View.VISIBLE
+        ) return
 
-        val url = searchBridge.url
-        val bmp = if (url != null) qrBitmap(url, dp(134)) else null
-        if (bmp == null) {
-            // 没有可用内网地址：藏掉二维码那块，提示文字还在，手输照样能用
-            searchQrBlock.hide()
-            return
+        // 起服务要枚举网卡（NetworkInterface 是慢调用），生成二维码要跑一遍编码，
+        // 都不该压在主线程上 —— 否则进搜索页会肉眼可见地顿一下
+        val size = dp(134)
+        searchQrJob = scope.launch {
+            val url = try {
+                withContext(Dispatchers.IO) {
+                    if (!searchBridge.active || searchBridge.mode != LanBridge.Mode.SEARCH) {
+                        searchBridge.start(LanBridge.Mode.SEARCH)
+                    }
+                    searchBridge.url
+                }
+            } catch (e: CancellationException) {
+                // 切走的时候 start() 可能已经把端口打开了，补一刀再走
+                searchBridge.stop()
+                throw e
+            }
+
+            if (url == null) {
+                // 没有可用内网地址：藏掉二维码那块，提示文字还在，手输照样能用
+                searchQrBlock.hide()
+                return@launch
+            }
+            val bmp = withContext(Dispatchers.Default) { qrBitmap(url, size) }
+            if (bmp == null) {
+                searchQrBlock.hide()
+                return@launch
+            }
+            ivSearchQr.setImageBitmap(bmp)
+            tvSearchQrUrl.text = url
+            searchQrBlock.show()
         }
-        ivSearchQr.setImageBitmap(bmp)
-        tvSearchQrUrl.text = url
-        searchQrBlock.show()
     }
 
     private fun setupTabs() {
@@ -629,12 +669,25 @@ class HomeActivity : Activity() {
 
     // ------------------------------------------------------------ 排序
 
+    /**
+     * 排序选项。
+     *
+     * order 不能省：DateCreated / CommunityRating 这类指标，用户要的是
+     * "最近添加""评分最高"。以前统一拼 Ascending，"最近添加"给出的其实是
+     * **最早**加进来的那批，跟标签名正好相反。
+     */
+    private data class SortOption(val by: String, val order: String, val label: String)
+
     private val sortOptions = listOf(
-        "SortName" to "名称",
-        "DateCreated" to "最近添加",
-        "ProductionYear" to "年份",
-        "CommunityRating" to "评分",
+        SortOption("SortName", "Ascending", "名称"),
+        SortOption("DateCreated", "Descending", "最近添加"),
+        SortOption("ProductionYear", "Descending", "年份"),
+        SortOption("CommunityRating", "Descending", "评分"),
     )
+
+    /** 某个标签当前用的排序。tabSort 存的是下标，默认 0 = 名称升序 */
+    private fun sortOf(tabKey: String): SortOption =
+        sortOptions[(tabSort[tabKey] ?: 0).coerceIn(0, sortOptions.lastIndex)]
 
     /**
      * 排序单选弹窗。
@@ -647,13 +700,12 @@ class HomeActivity : Activity() {
     private fun openSortPicker() {
         val tab = currentTab
         if (!tab.isLibrary) return
-        val checked = sortOptions.indexOfFirst { it.first == (tabSort[tab.key] ?: "SortName") }
-            .coerceAtLeast(0)
+        val checked = (tabSort[tab.key] ?: 0).coerceIn(0, sortOptions.lastIndex)
 
         var picked = -1
         val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("排序")
-            .setSingleChoiceItems(sortOptions.map { it.second }.toTypedArray(), checked) { d, which ->
+            .setSingleChoiceItems(sortOptions.map { it.label }.toTypedArray(), checked) { d, which ->
                 picked = which
                 d.dismiss()
             }
@@ -661,7 +713,7 @@ class HomeActivity : Activity() {
             .create()
         dlg.setOnDismissListener {
             if (picked >= 0) {
-                tabSort[tab.key] = sortOptions[picked].first
+                tabSort[tab.key] = picked
                 reloadGridForSortFilter()
             } else {
                 focusTab(currentTabIndex)
@@ -729,7 +781,9 @@ class HomeActivity : Activity() {
      */
     private fun reloadGridForSortFilter() {
         val prefix = "tab:${currentTab.key}:"
-        pages.keys.filter { it.startsWith(prefix) }.forEach { pages.remove(it) }
+        // 光从 map 里摘掉不够，还在跑的请求也得取消 —— 否则它回来时
+        // 可能正好撞上同 key 的新状态，把旧排序的列表盖上去
+        pages.keys.filter { it.startsWith(prefix) }.forEach { k -> pages.remove(k)?.job?.cancel() }
         gridKey = null
         showCurrentPage()
         focusTab(currentTabIndex)
@@ -738,9 +792,14 @@ class HomeActivity : Activity() {
     /** 这个标签当前排序/过滤下，第一页数据是不是已经取过了 */
     private fun hasCachedGrid(tab: TabItem): Boolean {
         if (tab.parentId == null) return false
-        val sort = tabSort[tab.key] ?: "SortName"
+        return pages[tabGridKey(tab)]?.items?.isNotEmpty() == true
+    }
+
+    /** 标签页缓存的 key。gridSpec 和 hasCachedGrid 必须用同一份拼法 */
+    private fun tabGridKey(tab: TabItem): String {
+        val sort = sortOf(tab.key)
         val filter = tabFilter[tab.key] ?: LibraryFilter()
-        return pages["tab:${tab.key}:$sort:${filter.key()}"]?.items?.isNotEmpty() == true
+        return "tab:${tab.key}:${sort.by}:${sort.order}:${filter.key()}"
     }
 
     /**
@@ -802,11 +861,25 @@ class HomeActivity : Activity() {
         tabStripTouched = false
         rvTabs.post {
             rvTabs.scrollToPosition(index)
-            rvTabs.post {
-                val vh = rvTabs.findViewHolderForAdapterPosition(index)
-                vh?.itemView?.requestFocus()
-            }
+            focusTabNow(index, 4)
         }
+    }
+
+    /**
+     * 把焦点落到第 index 个标签上。
+     *
+     * 只 post 一次不够：submit() 刚做完 notifyDataSetChanged 时这一格往往还没布局出来，
+     * findViewHolderForAdapterPosition 返回 null，焦点就悬空了 —— 遥控器按什么都没反应。
+     * 隔一两帧重试几次，等 RecyclerView 把这一格量出来。
+     */
+    private fun focusTabNow(index: Int, retries: Int) {
+        val vh = rvTabs.findViewHolderForAdapterPosition(index)
+        if (vh != null) {
+            vh.itemView.requestFocus()
+            return
+        }
+        if (retries <= 0) return
+        rvTabs.postDelayed({ focusTabNow(index, retries - 1) }, 32L)
     }
 
     /**
@@ -863,7 +936,12 @@ class HomeActivity : Activity() {
             list.add(TabItem("lib:${l.id}", l.name, l.id, typesFor(l.collectionType)))
         }
 
-        val same = list.size == tabs.size && list.indices.all { list[it].key == tabs[it].key }
+        // 名字也要比：只比 key 的话，服务商把"电影"改成"电影频道"这里会判定"没变"，
+        // 标签一直显示旧名字，直到重启
+        val same = list.size == tabs.size && list.indices.all {
+            list[it].key == tabs[it].key && list[it].label == tabs[it].label &&
+                list[it].types == tabs[it].types
+        }
         if (same) return
 
         val keepKey = currentTab.key
@@ -968,15 +1046,22 @@ class HomeActivity : Activity() {
         }
         val tab = tabs.getOrNull(currentTabIndex) ?: return null
         val pid = tab.parentId ?: return null
-        val sort = tabSort[tab.key] ?: "SortName"
-        val filter = currentFilter()
+        val sort = sortOf(tab.key)
         // 排序/筛选进 key：换一种组合就是另一份列表，缓存互不干扰
-        return GridSpec("tab:${tab.key}:$sort:${filter.key()}", pid, tab.types, true, sort, filter)
+        return GridSpec(
+            key = tabGridKey(tab),
+            parentId = pid,
+            types = tab.types,
+            recursive = true,
+            sortBy = sort.by,
+            sortOrder = sort.order,
+            filter = currentFilter(),
+        )
     }
 
     private fun showGridPage() {
         val spec = gridSpec() ?: return
-        val st = pages.getOrPut(spec.key) { PageState() }
+        val st = pageFor(spec.key)
         val switched = gridKey != spec.key
         gridKey = spec.key
 
@@ -1009,8 +1094,35 @@ class HomeActivity : Activity() {
         loadGrid(spec, reset = false)
     }
 
+    /** 取（必要时新建）一页的状态，顺手把缓存裁到上限 */
+    private fun pageFor(key: String): PageState {
+        pages[key]?.let { return it }
+        val st = PageState()
+        pages[key] = st
+        trimPages()
+        return st
+    }
+
+    /**
+     * 缓存超上限时淘汰。先扔 drill（一部剧一份，最容易堆），
+     * 正在看的这一页和标签页尽量留着。
+     */
+    private fun trimPages() {
+        if (pages.size <= MAX_PAGES) return
+        for (k in pages.keys.toList()) {
+            if (pages.size <= MAX_PAGES) return
+            if (k == gridKey || !k.startsWith("drill:")) continue
+            pages.remove(k)?.job?.cancel()
+        }
+        for (k in pages.keys.toList()) {
+            if (pages.size <= MAX_PAGES) return
+            if (k == gridKey) continue
+            pages.remove(k)?.job?.cancel()
+        }
+    }
+
     private fun loadGrid(spec: GridSpec, reset: Boolean) {
-        val st = pages.getOrPut(spec.key) { PageState() }
+        val st = pageFor(spec.key)
         loadPages(
             st = st,
             reset = reset,
@@ -1020,13 +1132,16 @@ class HomeActivity : Activity() {
                     includeTypes = spec.types,
                     recursive = spec.recursive,
                     sortBy = spec.sortBy,
+                    sortOrder = spec.sortOrder,
                     startIndex = start,
                     limit = PAGE_SIZE,
                     filter = spec.filter,
                 )
             },
             apply = { added, wasReset ->
-                if (gridKey != spec.key) return@loadPages
+                // 只比 key 不够：refreshAll / 换排序会造一个同 key 的新 PageState，
+                // 旧协程回来时 key 又对上了，会把旧列表盖到新列表上
+                if (gridKey != spec.key || pages[spec.key] !== st) return@loadPages
                 if (wasReset) gridAdapter.submit(st.items) else gridAdapter.append(added)
                 showGridStatus(st)
                 maybeFocusGrid()
@@ -1137,8 +1252,9 @@ class HomeActivity : Activity() {
                 if (currentTab.key != TAB_SEARCH) return@loadPages
                 if (wasReset) searchAdapter.submit(searchState.items)
                 else searchAdapter.append(added)
-                // 正好顶到服务端的 20 条上限 —— 说清楚，别让老人以为"就这些了"
-                if (searchState.total >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
+                // 服务端一次最多给 SEARCH_CAP 条。游标到了这个数就说明"被截断了"，
+                // 用 total 判断不准：total 是命中总数，永远大于上限
+                if (searchState.next >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
                 if (searchState.items.isEmpty()) {
                     showStatus("没有找到「$searchTerm」")
                 } else {
@@ -1174,6 +1290,7 @@ class HomeActivity : Activity() {
         if (reset) {
             st.job?.cancel()
             st.items.clear()
+            st.ids.clear()
             st.next = 0
             st.total = 0
             st.done = false
@@ -1194,11 +1311,18 @@ class HomeActivity : Activity() {
                     val res = withContext(Dispatchers.IO) { fetch(st.next) }
                     val raw = res.items
                     st.total = res.totalRecordCount
+                    // 游标按**服务端返回的原始条数**推进，跟去重/过滤无关
                     st.next += raw.size
                     if (raw.isEmpty() || (st.total > 0 && st.next >= st.total)) st.done = true
 
+                    // 服务端偶尔会忽略 StartIndex，把第一页原样再给一遍。
+                    // 按 id 去重，否则同一张卡会在列表里出现两三次；
+                    // 整页都是重复的说明它确实翻不动了，直接收尾
+                    val fresh = raw.filter { it.id.isNotEmpty() && st.ids.add(it.id) }
+                    if (raw.isNotEmpty() && fresh.isEmpty()) st.done = true
+
                     val keep =
-                        if (App.session.showAll) raw else raw.filter { SourcePicker.likelyPlayable(it) }
+                        if (App.session.showAll) fresh else fresh.filter { SourcePicker.likelyPlayable(it) }
                     st.items.addAll(keep)
                     added.addAll(keep)
 
@@ -1233,20 +1357,27 @@ class HomeActivity : Activity() {
     // ------------------------------------------------------------ 首页数据
 
     private fun loadHome(force: Boolean) {
-        if (homeLoading) return
+        // 普通重复调用直接忽略；force 必须能顶掉在跑的那一次 ——
+        // 否则改了"显示全部"正好撞上首页还在加载，这次刷新就被吞掉，
+        // 用户看到的还是按旧设置筛出来的列表
+        if (homeLoading && !force) return
+        homeJob?.cancel()
         homeLoading = true
         if (!homeShown) showStatus("正在加载…")
 
-        scope.launch {
+        val token = Any()
+        homeToken = token
+        homeJob = scope.launch {
             try {
                 val data = withContext(Dispatchers.IO) { App.repo.loadHome(force) }
                 renderHome(data, keepFocus = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                showStatus(friendly(e))
+                if (homeToken === token) showStatus(friendly(e))
             } finally {
-                homeLoading = false
+                // 被 force 顶掉的那次收尾时不能把新的 loading 抹掉
+                if (homeToken === token) homeLoading = false
             }
         }
     }
@@ -1421,6 +1552,9 @@ class HomeActivity : Activity() {
 
     /** 改了"显示全部"或设备 id：缓存全部作废，媒体库也重新拉一次 */
     private fun refreshAll() {
+        // 旧请求必须真的取消：只 clear() 的话，同 key 的新 PageState 建好后，
+        // 旧协程回来一看 key 又对上了，会把按旧设置取到的列表 submit 进来
+        pages.values.forEach { it.job?.cancel() }
         pages.clear()
         gridKey = null
         gridAdapter.clear()

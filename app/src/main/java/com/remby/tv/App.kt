@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import com.remby.tv.api.Net
 import com.remby.tv.data.Repo
 import com.remby.tv.data.Session
@@ -62,6 +63,13 @@ class App : Application(), ImageLoaderFactory {
         .okHttpClient { Net.http }
         .crossfade(false)
         .respectCacheHeaders(false)
+        // 默认内存缓存是 maxMemory 的 25%。这台电视开了 largeHeap，
+        // 25% 可能是一百多 MB 的位图 —— 海报不该占这么多
+        .memoryCache {
+            MemoryCache.Builder(this)
+                .maxSizePercent(0.12)
+                .build()
+        }
         .build()
 
     // ------------------------------------------------------------ 崩溃兜底

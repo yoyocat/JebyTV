@@ -20,8 +20,10 @@ import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.home.HomeActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -41,6 +43,7 @@ class LoginActivity : Activity() {
 
     /** 手机扫码那条路：电视上起个小服务，等手机把账号发过来 */
     private val bridge = LanBridge()
+    private var qrJob: Job? = null
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +91,7 @@ class LoginActivity : Activity() {
 
     override fun onPause() {
         // 离开这个页面就把服务关掉，别让它在后台一直开着
+        qrJob?.cancel()
         bridge.stop()
         super.onPause()
     }
@@ -120,20 +124,36 @@ class LoginActivity : Activity() {
     }
 
     private fun startQr() {
-        val ok = bridge.start(
-            LanBridge.Mode.LOGIN,
-            prefillServer = normalizeServer(etServer.text.toString()),
-        )
-        val url = bridge.url
-        val bmp = if (ok && url != null) qrBitmap(url, dp(196)) else null
-        if (bmp == null) {
-            // 拿不到内网 IP（没连网 / 只有虚拟网卡）就整块藏掉，表单自己会变宽
-            qrBlock.hide()
-            return
+        // 起服务要枚举网卡（NetworkInterface 是慢调用），生成二维码要跑一遍编码，
+        // 都别压在主线程 —— 登录页是冷启动第一屏，这里顿一下最明显
+        val prefill = normalizeServer(etServer.text.toString())
+        val size = dp(196)
+        qrJob?.cancel()
+        qrJob = scope.launch {
+            val url = try {
+                withContext(Dispatchers.IO) {
+                    if (bridge.start(LanBridge.Mode.LOGIN, prefillServer = prefill)) bridge.url else null
+                }
+            } catch (e: CancellationException) {
+                // 取消时 start() 可能已经把端口打开了，补一刀
+                bridge.stop()
+                throw e
+            }
+
+            val bmp = if (url != null) {
+                withContext(Dispatchers.Default) { qrBitmap(url, size) }
+            } else {
+                null
+            }
+            if (bmp == null) {
+                // 拿不到内网 IP（没连网 / 只有虚拟网卡）就整块藏掉，表单自己会变宽
+                qrBlock.hide()
+                return@launch
+            }
+            ivQr.setImageBitmap(bmp)
+            tvQrUrl.text = url
+            qrBlock.show()
         }
-        ivQr.setImageBitmap(bmp)
-        tvQrUrl.text = url
-        qrBlock.show()
     }
 
     override fun onDestroy() {

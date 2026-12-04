@@ -11,7 +11,29 @@ import com.remby.tv.api.model.videoStream
  */
 object CodecLabel {
 
+    /**
+     * 角标结果缓存。
+     *
+     * 每张卡片每次 bind 都会问一次，而 [SourcePicker.pick] 要遍历所有片源打分
+     * （每条都要算码率、分配临时 list）。列表滚动时这活儿一帧要做好几次，
+     * 在 S905 上足够拖出掉帧。条目本身不可变，按 id 存一份就够了。
+     * 用 "" 表示"算过，但没有角标"，跟"没算过"区分开。
+     */
+    private val cache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean =
+            size > 400
+    }
+
     fun badge(item: BaseItem): String? {
+        val id = item.id
+        if (id.isEmpty()) return compute(item)
+        cache[id]?.let { return it.ifEmpty { null } }
+        val v = compute(item)
+        cache[id] = v ?: ""
+        return v
+    }
+
+    private fun compute(item: BaseItem): String? {
         val src = SourcePicker.pick(item.mediaSources, item.runTimeTicks ?: 0L) ?: return null
         val v = src.videoStream ?: return null
         if (v.height <= 0) return null

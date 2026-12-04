@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -68,19 +69,24 @@ class LanBridge {
     /** 服务是不是真的在监听。界面用它判断要不要重新起一个 */
     val active: Boolean get() = running && port > 0
 
+    /** 同步：界面线程 stop() 和 IO 线程 start() 会撞车（见 HomeActivity 的二维码协程） */
+    @Synchronized
     fun start(mode: Mode, prefillServer: String = ""): Boolean {
         stop()
         this.mode = mode
         this.prefillServer = prefillServer
 
-        serverIp = lanIp() ?: return false
+        val ip = lanIp() ?: return false
+        serverIp = ip
         token = randomToken()
 
-        // 端口交给系统分配：不跟别的 App 抢，也不会出现"8765 被占用"这种坑
+        // 端口交给系统分配：不跟别的 App 抢，也不会出现"8765 被占用"这种坑。
+        // 绑具体的内网地址而不是 0.0.0.0 —— 后者会把 4G / 热点这类网卡也一起监听
         val ss = try {
-            ServerSocket(0)
+            ServerSocket(0, 4, InetAddress.getByName(ip))
         } catch (e: Throwable) {
-            return false
+            // 有些电视的网卡不允许绑具体地址，退回通配，功能优先
+            runCatching { ServerSocket(0) }.getOrNull() ?: return false
         }
         socket = ss
         port = ss.localPort
@@ -105,6 +111,7 @@ class LanBridge {
         return true
     }
 
+    @Synchronized
     fun stop() {
         running = false
         runCatching { socket?.close() }
@@ -222,21 +229,25 @@ class LanBridge {
 
     // ------------------------------------------------------------ HTTP 细节
 
+    /**
+     * 读到 \r\n\r\n 为止。
+     *
+     * ★ 不能每读一个字节就 toByteArray() —— 那是 O(n²)：一个 16KB 的头要复制
+     *   约 128MB 内存，而这是每个手机请求都要走一遍的热路径。
+     *   用一个 4 字节的滚动窗口判断结尾就行。
+     */
     private fun readHead(inp: InputStream): String? {
         val buf = ByteArrayOutputStream()
+        var tail = 0
         while (true) {
             val b = inp.read()
             if (b < 0) return null
             buf.write(b)
-            if (buf.size() > 16384) return null
-            val a = buf.toByteArray()
-            val n = a.size
-            if (n >= 4 &&
-                a[n - 4] == 13.toByte() && a[n - 3] == 10.toByte() &&
-                a[n - 2] == 13.toByte() && a[n - 1] == 10.toByte()
-            ) {
-                return String(a, Charsets.UTF_8)
+            tail = (tail shl 8) or b
+            if (buf.size() >= 4 && tail == 0x0D0A0D0A) {
+                return String(buf.toByteArray(), Charsets.UTF_8)
             }
+            if (buf.size() > 16384) return null
         }
     }
 
@@ -282,7 +293,9 @@ class LanBridge {
     private fun respond(out: OutputStream, code: Int, html: String) {
         val body = html.toByteArray(Charsets.UTF_8)
         val head = buildString {
-            append("HTTP/1.1 $code OK\r\n")
+            // 状态行别一律写 OK：404 响应写 "404 OK" 是自相矛盾的，
+            // 手机浏览器的开发者工具里看着像服务端坏了
+            append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n")
             append("Content-Type: text/html; charset=utf-8\r\n")
             append("Content-Length: ${body.size}\r\n")
             append("Cache-Control: no-store\r\n")
@@ -292,6 +305,14 @@ class LanBridge {
         out.write(head.toByteArray(Charsets.US_ASCII))
         out.write(body)
         out.flush()
+    }
+
+    private fun reason(code: Int): String = when (code) {
+        200 -> "OK"
+        400 -> "Bad Request"
+        404 -> "Not Found"
+        413 -> "Payload Too Large"
+        else -> "Error"
     }
 
     // ------------------------------------------------------------ 杂项

@@ -129,6 +129,8 @@ class EmbyApi(private val client: EmbyClient) {
      * @param includeTypes "Movie"、"Series"、"Movie,Series"；null 表示不筛
      * @param recursive    true = 连同子文件夹一起；进合集里面看时用 false
      * @param searchTerm   片名关键字
+     * @param sortOrder    升/降序。**不能写死**：DateCreated / CommunityRating 这类
+     *                     指标，用户要的是"最近添加""评分最高"，升序会给出最旧/最差的那批
      *
      * 排序用 SortName 升序 —— 实测这个面板的 SortName 对中文是按拼音排的
      * （爸 → 白 → 吃 → 大 → 骗），老人想找某部片子能顺着往下翻。
@@ -139,6 +141,7 @@ class EmbyApi(private val client: EmbyClient) {
         includeTypes: String? = null,
         recursive: Boolean = true,
         sortBy: String = "SortName",
+        sortOrder: String = "Ascending",
         searchTerm: String? = null,
         startIndex: Int = 0,
         limit: Int = 60,
@@ -146,7 +149,7 @@ class EmbyApi(private val client: EmbyClient) {
     ): QueryResult {
         val sb = StringBuilder("/Users/$userId/Items?")
         sb.append("Recursive=").append(recursive)
-        sb.append("&SortBy=").append(sortBy).append("&SortOrder=Ascending")
+        sb.append("&SortBy=").append(sortBy).append("&SortOrder=").append(sortOrder)
         sb.append("&Limit=").append(limit)
         sb.append("&StartIndex=").append(startIndex)
         sb.append("&Fields=").append(FIELDS_LIST)

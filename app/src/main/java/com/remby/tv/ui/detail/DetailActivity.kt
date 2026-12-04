@@ -51,7 +51,6 @@ class DetailActivity : Activity() {
         private const val E_YEAR = "year"
         private const val E_RUNTIME = "runtime"
         private const val E_POSITION = "position"
-        private const val E_POSTER = "poster"
 
         fun intentFor(context: Context, item: BaseItem): Intent =
             Intent(context, DetailActivity::class.java).apply {
@@ -61,7 +60,6 @@ class DetailActivity : Activity() {
                 putExtra(E_YEAR, item.productionYear ?: 0)
                 putExtra(E_RUNTIME, item.runTimeTicks ?: 0L)
                 putExtra(E_POSITION, item.userData?.playbackPositionTicks ?: 0L)
-                putExtra(E_POSTER, App.repo.client.posterUrl(item))
             }
     }
 
@@ -102,6 +100,9 @@ class DetailActivity : Activity() {
     private var userPickedAudio = false
     private var userPickedSub = false
 
+    /** 这次 onResume 之后有没有进过播放器，见 onResume() */
+    private var playedSinceResume = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_detail)
@@ -131,6 +132,16 @@ class DetailActivity : Activity() {
         bind(fromIntent)
         btnPlay.requestFocus()
         refresh(fromIntent.id)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从播放器回来：服务端进度已经变了。不重拉的话按钮还显示旧位置，
+        // 再按一次"继续播放"会从旧位置起播 —— 刚看的十几分钟就白看了
+        if (playedSinceResume) {
+            playedSinceResume = false
+            item?.let { refresh(it.id) }
+        }
     }
 
     override fun onDestroy() {
@@ -446,6 +457,7 @@ class DetailActivity : Activity() {
         // 已经看到最后 1 分钟，就当看完了，从头开始
         val start = if (total > 0L && pos >= total - 60_000L) 0L else pos
 
+        playedSinceResume = true
         startActivity(
             PlayerActivity.intentFor(
                 context = this,

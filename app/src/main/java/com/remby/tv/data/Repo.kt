@@ -6,6 +6,8 @@ import com.remby.tv.api.EmbyClient
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.api.model.UserData
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * 业务数据入口。Session 变了（换服务器 / 换设备 id / 重新登录）就重建 client。
@@ -15,6 +17,12 @@ import com.remby.tv.api.model.UserData
  */
 class Repo(private val session: Session) {
 
+    /**
+     * 下面这些缓存都是"IO 线程写、主线程读"，必须 @Volatile。
+     * 少了它 JVM 没有可见性保证，主线程可能一直看到旧的 null，表现为
+     * "首页明明加载过却还是空白"这种偶发问题。
+     */
+    @Volatile
     private var cached: Pair<EmbyClient, EmbyApi>? = null
 
     private fun ensure(): Pair<EmbyClient, EmbyApi> = synchronized(this) {
@@ -54,7 +62,10 @@ class Repo(private val session: Session) {
     /** 缓存多久算过期。正常在首页和详情之间来回，远到不了这个时间 */
     private val homeTtlMs = 30 * 60_000L
 
+    @Volatile
     private var homeCache: HomeData? = null
+
+    @Volatile
     private var homeAt = 0L
 
     fun cachedHome(): HomeData? = homeCache
@@ -66,9 +77,13 @@ class Repo(private val session: Session) {
         val uid = session.userId ?: return HomeData(emptyList(), emptyList())
         val api = this.api
 
-        // 继续观看失败不能拖垮首页 —— 老人至少还能看到"最近添加"
-        val resume = runCatching { api.resume(uid, 12) }.getOrDefault(emptyList())
-        val recent = runCatching { api.latest(uid, 60) }.getOrElse {
+        // 两个请求并行发：面板 RTT 205ms，串着发首屏就白多等一个来回
+        val (resume, recentResult) = coroutineScope {
+            val r = async { runCatching { api.resume(uid, 12) }.getOrDefault(emptyList()) }
+            val l = async { runCatching { api.latest(uid, 60) } }
+            r.await() to l.await()
+        }
+        val recent = recentResult.getOrElse {
             // 两个都挂了才向上抛，让 UI 显示错误
             if (resume.isEmpty()) throw it else emptyList()
         }
@@ -132,6 +147,7 @@ class Repo(private val session: Session) {
      * 先给内存/本地缓存（开机能立刻画出来），再在后台刷一次 ——
      * 服务商加了新库，重启应用就能看到。
      */
+    @Volatile
     private var libCache: List<BaseItem>? = null
 
     fun cachedLibraries(): List<BaseItem>? {
@@ -182,6 +198,7 @@ class Repo(private val session: Session) {
         includeTypes: String,
         recursive: Boolean = true,
         sortBy: String = "SortName",
+        sortOrder: String = "Ascending",
         startIndex: Int = 0,
         limit: Int = 60,
         filter: LibraryFilter = LibraryFilter(),
@@ -193,6 +210,7 @@ class Repo(private val session: Session) {
             includeTypes = includeTypes,
             recursive = recursive,
             sortBy = sortBy,
+            sortOrder = sortOrder,
             startIndex = startIndex,
             limit = limit,
             extra = filter.params(),
@@ -214,6 +232,15 @@ class Repo(private val session: Session) {
 
     suspend fun search(term: String, startIndex: Int = 0, limit: Int = 60): QueryResult {
         val uid = session.userId ?: return QueryResult()
-        return api.items(uid, null, "Movie,Series", true, "SortName", term, startIndex, limit)
+        return api.items(
+            userId = uid,
+            parentId = null,
+            includeTypes = "Movie,Series",
+            recursive = true,
+            sortBy = "SortName",
+            searchTerm = term,
+            startIndex = startIndex,
+            limit = limit,
+        )
     }
 }
