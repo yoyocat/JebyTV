@@ -11,6 +11,8 @@ import android.widget.TextView
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.api.server.MediaServerFactory
+import com.remby.tv.api.server.ServerProfile
 import com.remby.tv.net.LanBridge
 import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.dp
@@ -28,6 +30,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class LoginResult(
+    val token: String,
+    val userId: String,
+    val deviceNote: String?,
+    val serverKind: ServerProfile.Kind,
+)
 
 class LoginActivity : Activity() {
 
@@ -195,7 +204,20 @@ class LoginActivity : Activity() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val api = App.repo.server
+                    // 先用这次输入的服务端地址探测方言，不能复用 Repo 里可能过期的 adapter。
+                    // 探测失败会回退 Emby，不会把用户卡在登录页。
+                    val deviceId = App.session.deviceId
+                    val kind = MediaServerFactory.detectKind(
+                        baseUrl = server,
+                        token = null,
+                        deviceId = deviceId,
+                    )
+                    val api = MediaServerFactory.create(
+                        kind = kind,
+                        baseUrl = server,
+                        token = null,
+                        deviceId = deviceId,
+                    )
                     val auth = api.authenticate(user, pass)
                     val token = auth.accessToken
                     val uid = auth.user?.id
@@ -207,12 +229,11 @@ class LoginActivity : Activity() {
                     runCatching { api.resume(uid, 1) }.onFailure { e ->
                         if (e is EmbyException && e.isDeviceRejected) deviceNote = e.message
                     }
-                    Triple(token, uid, deviceNote)
+                    LoginResult(token, uid, deviceNote, kind)
                 }
 
-                val (token, uid, deviceNote) = result
-                App.session.saveLogin(server, token, uid, user)
-                App.session.userName = user
+                val (token, uid, deviceNote, serverKind) = result
+                App.session.saveLogin(server, token, uid, user, serverKind.name)
                 App.repo.invalidate()
 
                 if (deviceNote != null) {

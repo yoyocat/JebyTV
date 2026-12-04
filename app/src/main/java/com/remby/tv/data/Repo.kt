@@ -1,8 +1,9 @@
 package com.remby.tv.data
 
 import android.os.SystemClock
-import com.remby.tv.api.server.EmbyAdapter
 import com.remby.tv.api.server.MediaServer
+import com.remby.tv.api.server.MediaServerFactory
+import com.remby.tv.api.server.ServerProfile
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.api.model.UserData
@@ -23,9 +24,9 @@ class Repo(private val session: Session) {
      * "首页明明加载过却还是空白"这种偶发问题。
      */
     @Volatile
-    private var cached: EmbyAdapter? = null
+    private var cached: MediaServer? = null
 
-    private fun ensure(): EmbyAdapter = synchronized(this) {
+    private fun ensure(): MediaServer = synchronized(this) {
         val c = cached
         if (c != null && c.token == session.token &&
             c.baseUrl == session.server &&
@@ -33,7 +34,10 @@ class Repo(private val session: Session) {
         ) {
             return c
         }
-        val adapter = EmbyAdapter(
+        val kind = runCatching { ServerProfile.Kind.valueOf(session.serverKind) }
+            .getOrDefault(ServerProfile.Kind.EMBY)
+        val adapter = MediaServerFactory.create(
+            kind = kind,
             baseUrl = session.server,
             token = session.token,
             deviceId = session.deviceId,

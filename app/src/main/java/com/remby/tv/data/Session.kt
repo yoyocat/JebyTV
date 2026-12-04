@@ -38,6 +38,11 @@ class Session(context: Context) {
         get() = sp.getString("deviceId", DEFAULT_DEVICE_ID) ?: DEFAULT_DEVICE_ID
         set(v) = sp.edit().putString("deviceId", v.trim()).apply()
 
+    /** 服务端方言；登录时探测一次，默认按 Emby 兼容模式 */
+    var serverKind: String
+        get() = sp.getString("serverKind", "EMBY") ?: "EMBY"
+        set(v) = sp.edit().putString("serverKind", v).apply()
+
     /** 是否显示"可能播不了"的条目。默认 false —— 老人不该踩坑 */
     var showAll: Boolean
         get() = sp.getBoolean("showAll", false)
@@ -98,12 +103,19 @@ class Session(context: Context) {
     val isLoggedIn: Boolean
         get() = !token.isNullOrEmpty() && !userId.isNullOrEmpty()
 
-    fun saveLogin(server: String, token: String, userId: String, userName: String) {
+    fun saveLogin(
+        server: String,
+        token: String,
+        userId: String,
+        userName: String,
+        serverKind: String = "EMBY",
+    ) {
         sp.edit()
             .putString("server", server.trim().trimEnd('/'))
             .putString("token", token)
             .putString("userId", userId)
             .putString("userName", userName)
+            .putString("serverKind", serverKind)
             .apply()
     }
 

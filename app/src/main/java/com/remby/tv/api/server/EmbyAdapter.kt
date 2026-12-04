@@ -28,9 +28,9 @@ class EmbyAdapter(
     )
     private val api = EmbyApi(client)
 
-    val token: String? get() = client.token
-    val baseUrl: String get() = client.baseUrl
-    val deviceId: String get() = client.deviceId
+    override val token: String? get() = client.token
+    override val baseUrl: String get() = client.baseUrl
+    override val deviceId: String get() = client.deviceId
 
     override val profile: ServerProfile = ServerProfile()
 

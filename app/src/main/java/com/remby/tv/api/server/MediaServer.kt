@@ -16,6 +16,11 @@ interface MediaServer {
     /** 当前服务端的能力描述 */
     val profile: ServerProfile
 
+    /** 会话身份，供 Repo 判断是否需要重建适配器 */
+    val baseUrl: String
+    val token: String?
+    val deviceId: String
+
     // 认证
     suspend fun authenticate(username: String, password: String): AuthResult
 
