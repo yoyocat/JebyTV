@@ -15,7 +15,16 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
-        ndk { abiFilters += "armeabi-v7a" }
+    }
+
+    // 一个免费产品，按 ABI 拆成 32/64 位两个 APK；功能与 applicationId 完全一致
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = false
+        }
     }
 
     buildTypes {
