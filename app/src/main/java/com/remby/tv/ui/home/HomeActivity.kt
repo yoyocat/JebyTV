@@ -271,6 +271,18 @@ class HomeActivity : Activity() {
      */
     private var tabFocusPlacedByUs = false
 
+    /**
+     * 标签条现在允不允许持有焦点。
+     *
+     * 平时**不允许**。网格清空重建、页面切换、卡片被移除时，系统会重新分配焦点，
+     * 挑的是"第一个能聚焦的控件" —— 也就是标签条第 0 格（搜索）。
+     * 表现就是"焦点在搜索上闪一下"；更糟的是这一下如果正好落在 ←/→ 的时间窗里，
+     * 或者用户这时按了 OK，就真的切到搜索页去了（二维码浮层跟着出来）。
+     *
+     * 只有用户按 ↑ 主动进标签条（[focusTab]）时才临时放开，焦点一离开就收回。
+     */
+    private var tabFocusAllowed = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -665,6 +677,13 @@ class HomeActivity : Activity() {
                 searchQrBlock.hide()
                 return@launch
             }
+            // 生成二维码要几百毫秒，这期间用户可能已经切走了。
+            // 不看这一眼就 show()，那块二维码会留在别的页面上（浮层，和首页平级）。
+            if (currentTab.key != TAB_SEARCH) {
+                Log.i(TAG, "二维码生成完时已经不在搜索页，丢弃")
+                searchBridge.stop()
+                return@launch
+            }
             ivSearchQr.setImageBitmap(bmp)
             tvSearchQrUrl.text = url
             searchQrBlock.show()
@@ -680,6 +699,8 @@ class HomeActivity : Activity() {
         rvTabs.adapter = tabAdapter
         rvTabs.itemAnimator = null
         rvTabs.isFocusable = false
+        // 默认不让标签条持有焦点，只有按 ↑ 进来时临时放开（见 allowTabFocus）
+        allowTabFocus(false)
 
         miSettings.setOnClickListener {
             hideTopMenu()
@@ -994,7 +1015,7 @@ class HomeActivity : Activity() {
         pendingFocusId = null
         tabAdapter.setSelected(index)
         showCurrentPage()
-        if (keepTabFocus) focusTab(index)
+        if (keepTabFocus) focusTab(index) else allowTabFocus(false)
     }
 
     private fun focusTab(index: Int) {
@@ -1004,9 +1025,28 @@ class HomeActivity : Activity() {
         tabMoveAt = 0L
         // 但也不能让上面那条"焦点被丢了就送回去"的规则把它顶回来
         tabFocusPlacedByUs = true
+        // 用户主动进标签条，这时候允许它持有焦点
+        allowTabFocus(true)
         rvTabs.post {
             rvTabs.scrollToPosition(index)
             focusTabNow(index, 4)
+        }
+    }
+
+    /**
+     * 放开 / 收回标签条的焦点持有权。
+     *
+     * 收回之后整条标签条对焦点系统是不可见的（rvTabs 自己 isFocusable=false，
+     * 子项又被 FOCUS_BLOCK_DESCENDANTS 挡住），系统只能去内容区找焦点 ——
+     * 这正是我们要的：卡片被移除时焦点回到网格，而不是闪到"搜索"上。
+     */
+    private fun allowTabFocus(allow: Boolean) {
+        if (tabFocusAllowed == allow) return
+        tabFocusAllowed = allow
+        rvTabs.descendantFocusability = if (allow) {
+            ViewGroup.FOCUS_AFTER_DESCENDANTS
+        } else {
+            ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
     }
 
@@ -1017,6 +1057,8 @@ class HomeActivity : Activity() {
      * 自己选了那个标签（实际最常见的是"搜索"），按 OK 还会真的跳过去。
      */
     private fun focusContent() {
+        // 焦点要回内容区了，标签条立刻收回焦点持有权
+        allowTabFocus(false)
         when {
             drillStack.isNotEmpty() -> rvGrid.requestFocus()
             currentTab.key == TAB_SEARCH -> etSearch.requestFocus()
@@ -1064,6 +1106,11 @@ class HomeActivity : Activity() {
             // 否则用户已经在看海报了，两秒后页面在脚下被换掉，焦点还会被重置 ——
             // 按了 ↓ 却没动、结果画面自己变了，比"没反应"更让人懵。
             if (newFocus == null || !isInside(newFocus, rvTabs)) tabSwitchJob?.cancel()
+
+            // 焦点一离开标签条就收回它的焦点持有权。
+            // 只在"确实落到了别的控件上"时收回：newFocus 为 null 说明正处在
+            // 移除/重建的中间态，这时候收回会把紧接着的 focusTab 也挡掉。
+            if (newFocus != null && !isInside(newFocus, rvTabs)) allowTabFocus(false)
         }
     }
 
@@ -1188,8 +1235,11 @@ class HomeActivity : Activity() {
             tvGreeting.hide()
         }
 
-        // 只有停在搜索页时才留着那个收片名的端口
+        // 只有停在搜索页时才留着那个收片名的端口。
+        // 顺手把还没跑完的二维码任务掐掉：它跑完会 show() 那块二维码，
+        // 如果这时已经切走了，就成了一块留在别的页面上的浮层。
         if (drill != null || currentTab.key != TAB_SEARCH) {
+            searchQrJob?.cancel()
             searchBridge.stop()
             hideSearchIdle()
         }
@@ -1201,6 +1251,13 @@ class HomeActivity : Activity() {
                     pageSearch.hide()
                     rvGrid.hide()
                     hideStatus()
+                    // 兜底不变量：searchIdle 是 content 里和 pageHome 平级的浮层
+                    // （居中显示），一旦漏显就直接叠在首页上。实测出现过
+                    // "二维码压在主页上"，所以这里无条件再收一次。
+                    if (searchIdle.visibility == View.VISIBLE) {
+                        Log.w(TAG, "首页上还挂着搜索空闲层，强制收起")
+                        hideSearchIdle()
+                    }
                     App.repo.cachedHome()?.let { renderHome(it, keepFocus = true) }
                     return
                 }
@@ -1347,13 +1404,34 @@ class HomeActivity : Activity() {
         // 从下一层退回来时焦点要回到当初点开的那张卡；正常进入新一层则落在第一张
         val target = pendingFocusId?.let { gridAdapter.indexOfId(it) }?.takeIf { it >= 0 } ?: 0
         pendingFocusId = null
+        allowTabFocus(false)
         rvGrid.post {
             rvGrid.scrollToPosition(target)
             rvGrid.post {
                 val vh = rvGrid.findViewHolderForAdapterPosition(target)
                 if (vh != null) vh.itemView.requestFocus() else rvGrid.requestFocus()
+                // 焦点放好之后把这张卡挪到屏幕中间。
+                // scrollToPosition 只保证"可见"：卡片原本在下面时它会贴着底边，
+                // 从几十集里退回来，一眼看不出上下还有多少内容。
+                centerVertically(rvGrid, target)
             }
         }
+    }
+
+    /**
+     * 把某一项滚到竖直方向的中间（到底/到顶时会被 clamp，不会滚出空档）。
+     *
+     * 用在"退回来时回到原来那张卡"：只保证可见的话，卡片会贴在顶边或底边，
+     * 看着像是列表被跳到了头/尾。
+     */
+    private fun centerVertically(rv: RecyclerView, pos: Int) {
+        val v = rv.findViewHolderForAdapterPosition(pos)?.itemView ?: return
+        if (v.height <= 0) return
+        val viewH = rv.height - rv.paddingTop - rv.paddingBottom
+        if (viewH <= 0) return
+        val dy = (v.top + v.height / 2) - (rv.paddingTop + viewH / 2)
+        // 差几个像素不值得动，免得每次返回都轻微抖一下
+        if (dy > 4 || dy < -4) rv.scrollBy(0, dy)
     }
 
     // ------------------------------------------------------------ 钻进合集 / 剧集
@@ -1399,6 +1477,9 @@ class HomeActivity : Activity() {
         wantGridFocus = true
         // 新的一层，焦点落第一张
         pendingFocusId = null
+        // 被点的海报随首页一起 hide 掉，系统会重新分配焦点 —— 先禁止标签条接，
+        // 不然它会闪到"搜索"上（严重时按 OK 就真跳过去了）
+        allowTabFocus(false)
         showCurrentPage()
         // 网格第一页还没回来时里面是空的，而首页（被点的海报就在里面）
         // 这时候刚被 hide 掉 —— 系统会把焦点顶到别处去，最常见就是
@@ -1414,6 +1495,7 @@ class HomeActivity : Activity() {
         wantGridFocus = true
         // 退回去之后焦点要回到当初点开它的那张卡，不是列表第一张
         pendingFocusId = leaving.anchorId.takeIf { it.isNotEmpty() }
+        allowTabFocus(false)
         showCurrentPage()
         rvGrid.requestFocus()
         return true
