@@ -93,6 +93,16 @@ class HomeActivity : Activity() {
         private const val TAB_HOME = "home"
         private const val TAB_SEARCH = "search"
 
+        // ---- 界面状态存档的 key。见 onSaveInstanceState 的注释 ----
+        private const val SS_DRILL = "ui.drill"
+        private const val SS_TAB = "ui.tab"
+        private const val SS_SORT = "ui.sort"
+        private const val SS_FILTER = "ui.filter"
+        private const val SS_SEARCH_TERM = "ui.searchTerm"
+        private const val SS_PENDING_FOCUS = "ui.pendingFocus"
+        private const val SS_FOCUSED = "ui.focused"
+        private const val SS_PENDING_HOME_FOCUS = "ui.pendingHomeFocus"
+
         private const val TAG = "RembyTV"
 
         /**
@@ -283,6 +293,23 @@ class HomeActivity : Activity() {
      */
     private var tabFocusAllowed = true
 
+    /**
+     * 点开详情页前记下的那张卡。回来时把焦点还给它。
+     *
+     * 不能只靠"同一个 View"：首页两排的数据回来会重建，原来那个 View 已经被回收。
+     * 也不能只靠 onPause 现取 currentFocus —— 起 Activity 的过程中它可能已经是 null，
+     * 实测第二次就取不到。所以在**点开之前**就记下来。
+     */
+    private var pendingHomeFocusId: String? = null
+
+    /**
+     * 重建后该停在哪个标签（[TabItem.key]）。
+     *
+     * 不能存下标：标签列表是 `搜索 + 首页 + 库`，用户在设置里藏掉一个库、
+     * 或者调整了标签顺序，下标就全错位了。buildTabs 里用一次就清掉。
+     */
+    private var restoredTabKey: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -290,6 +317,14 @@ class HomeActivity : Activity() {
             goLogin()
             return
         }
+
+        // ★ 系统把 Activity 回收后重建时（这台电视 heap 只有 128MB，开个详情页
+        //   就可能把首页挤掉），必须先把"用户走到哪儿了"还原回来再画界面：
+        //   buildTabs 要按还原出来的标签定位，showCurrentPage 要按还原出来的
+        //   drillStack 决定画网格还是画首页。
+        //   不还原的话表现就是：在剧集列表里点开一集 → 详情页 → 返回，
+        //   直接掉回首页，用户以为自己按错了。
+        savedInstanceState?.let { restoreUiState(it) }
 
         setContentView(R.layout.activity_home)
         bindViews()
@@ -303,12 +338,89 @@ class HomeActivity : Activity() {
         buildTabs(App.repo.cachedLibraries().orEmpty())
         // 标签条的第一个格子现在是"搜索"，系统会把焦点先丢给它。
         // 当前页是首页，焦点也得摆在首页上，不然看着像停在搜索页。
-        focusTab(currentTabIndex)
+        // 但如果正钻在剧集/合集里，焦点该在网格上 —— showGridPage 数据到了会摆。
+        if (drillStack.isEmpty()) focusTab(currentTabIndex)
         loadLibrariesFromServer()
 
         if (intent?.getBooleanExtra(EXTRA_CRASH_RESTART, false) == true) {
             toast("刚才播放出了点问题，已经回到首页")
         }
+    }
+
+    /**
+     * 存"用户走到哪儿了"，供系统回收后重建时还原。
+     *
+     * 存的是**导航状态**，不存数据：分页缓存（[pages]）不进 Bundle ——
+     * 一页 60 条、带简介和媒体流，塞进去会撞上 Binder 的 1MB 事务上限。
+     * 重建后网格自己重新拉一遍（showGridPage 会先显示"正在加载…"）。
+     */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+
+        val drills = ArrayList<Bundle>(drillStack.size)
+        for (d in drillStack) {
+            drills.add(
+                Bundle().apply {
+                    putString("id", d.id)
+                    putString("title", d.title)
+                    putString("types", d.types)
+                    putBoolean("recursive", d.recursive)
+                    putString("sortBy", d.sortBy)
+                    putString("anchor", d.anchorId)
+                },
+            )
+        }
+        outState.putParcelableArrayList(SS_DRILL, drills)
+        outState.putString(SS_TAB, currentTab.key)
+        outState.putString(SS_SEARCH_TERM, searchTerm)
+        outState.putString(SS_PENDING_FOCUS, pendingFocusId)
+        outState.putString(SS_FOCUSED, focusedId)
+        outState.putString(SS_PENDING_HOME_FOCUS, pendingHomeFocusId)
+        outState.putBundle(SS_SORT, Bundle().apply { tabSort.forEach { (k, v) -> putInt(k, v) } })
+        outState.putBundle(
+            SS_FILTER,
+            Bundle().apply { tabFilter.forEach { (k, v) -> putString(k, v.encode()) } },
+        )
+    }
+
+    /**
+     * 还原 [onSaveInstanceState] 存下来的东西。
+     *
+     * 必须在 setContentView 之前调用：后面 buildTabs / showCurrentPage 全指望这些字段。
+     */
+    private fun restoreUiState(state: Bundle) {
+        // 排序和筛选先回来：buildTabs → showCurrentPage 会立刻拿它们拼查询，
+        // 晚一步就是"先按全部拉一遍、再按筛选拉一遍"
+        state.getBundle(SS_SORT)?.let { b ->
+            for (k in b.keySet()) tabSort[k] = b.getInt(k)
+        }
+        state.getBundle(SS_FILTER)?.let { b ->
+            for (k in b.keySet()) LibraryFilter.decode(b.getString(k))?.let { tabFilter[k] = it }
+        }
+
+        @Suppress("DEPRECATION")
+        val drills = state.getParcelableArrayList<Bundle>(SS_DRILL)
+        drills?.forEach { b ->
+            drillStack.add(
+                Drill(
+                    id = b.getString("id").orEmpty(),
+                    title = b.getString("title").orEmpty(),
+                    types = b.getString("types").orEmpty(),
+                    recursive = b.getBoolean("recursive"),
+                    sortBy = b.getString("sortBy").orEmpty(),
+                    anchorId = b.getString("anchor").orEmpty(),
+                ),
+            )
+        }
+        // 钻进去了，焦点就该在网格里
+        if (drillStack.isNotEmpty()) wantGridFocus = true
+
+        pendingFocusId = state.getString(SS_PENDING_FOCUS)
+        focusedId = state.getString(SS_FOCUSED)
+        pendingHomeFocusId = state.getString(SS_PENDING_HOME_FOCUS)
+        searchTerm = state.getString(SS_SEARCH_TERM).orEmpty()
+        // 标签要等 buildTabs 把列表拼出来才能定位，先记着
+        restoredTabKey = state.getString(SS_TAB)
     }
 
     /**
@@ -327,6 +439,9 @@ class HomeActivity : Activity() {
         } else {
             loadHome(force = false)
         }
+        // 从详情/播放器回来：把焦点还给刚才那张卡。
+        // 数据可能还没回来（走的是 loadHome），那就在 renderHome 里再试一次。
+        if (restoreHomeCardFocus()) pendingHomeFocusId = null
 
         // onPause 把端口关了，回来如果还停在搜索页的空状态，得重新起一个
         // 并换一张新的二维码 —— 旧的那张端口已经不通了
@@ -337,6 +452,11 @@ class HomeActivity : Activity() {
 
     /** 去详情页/播放器时把菜单收掉，回来别留一个孤零零的面板挂着 */
     override fun onPause() {
+        // 走之前记住焦点在哪张卡上。首页两排的数据回来会重建（看完一集，
+        // 那张卡会挪到第一位），重建之后原来的 View 已经被回收，
+        // 系统找不回来 —— 只能靠 id 记着。
+        rememberFocusedCard()
+
         if (topMenuShowing()) {
             menuPanel.animate().cancel()
             menuPanel.hide()
@@ -1197,9 +1317,10 @@ class HomeActivity : Activity() {
         }
         if (same) return
 
-        val keepKey = currentTab.key
+        val keepKey = restoredTabKey ?: currentTab.key
         tabs = list
         var idx = list.indexOfFirst { it.key == keepKey }
+        restoredTabKey = null
         if (idx < 0) {
             // 当前这一页被藏掉了 —— 退回首页，别留在一个不存在的页面上
             idx = homeTabIndex()
@@ -1421,8 +1542,12 @@ class HomeActivity : Activity() {
     private fun maybeFocusGrid() {
         if (!wantGridFocus) return
         wantGridFocus = false
-        // 从下一层退回来时焦点要回到当初点开的那张卡；正常进入新一层则落在第一张
-        val target = pendingFocusId?.let { gridAdapter.indexOfId(it) }?.takeIf { it >= 0 } ?: 0
+        // 从下一层退回来时焦点要回到当初点开的那张卡；正常进入新一层则落在第一张。
+        // pendingFocusId 优先；重建过的路径上它可能没来得及记（点开那一刻 Activity
+        // 还活着，回来时已经是新实例），这时退一步用 focusedId —— 它同样是
+        // 在点开之前就写好的。
+        var target = pendingFocusId?.let { gridAdapter.indexOfId(it) }?.takeIf { it >= 0 } ?: -1
+        if (target < 0) target = focusedId?.let { gridAdapter.indexOfId(it) }?.takeIf { it >= 0 } ?: 0
         pendingFocusId = null
         allowTabFocus(false)
         rvGrid.post {
@@ -1482,6 +1607,16 @@ class HomeActivity : Activity() {
             else -> {
                 focusedId = item.id
                 App.session.lastItemId = item.id
+                // 首页那两排、分集网格回来都会重建（Activity 可能被系统回收过），
+                // 原来的 View 被回收，焦点只能靠 id 找回来
+                if (isHomeTab()) {
+                    pendingHomeFocusId = item.id
+                } else {
+                    // 在分集/合集网格里点开的：返回这一层时焦点要落回这一张。
+                    // 以前这里不管，回来永远落在第一集上 —— 一部剧几十集，
+                    // 等于让用户从头再找一遍。
+                    pendingFocusId = item.id
+                }
                 startActivity(DetailActivity.intentFor(this, item))
             }
         }
@@ -1515,8 +1650,39 @@ class HomeActivity : Activity() {
         wantGridFocus = true
         // 退回去之后焦点要回到当初点开它的那张卡，不是列表第一张
         pendingFocusId = leaving.anchorId.takeIf { it.isNotEmpty() }
+
+        // 退回首页（在「最近添加」里点开一部剧集就是这条路）：首页没有网格，
+        // 焦点要还给点开它的那张卡。
+        //
+        // ★ 目标必须在 showCurrentPage() **之前**记好。renderHome 里有个兜底：
+        //   网格被 hide 掉之后焦点会掉到 rvContinue 自己身上，它就补第一张；
+        //   而 focusCard 是两层嵌套 post，比我们的 requestFocus 更晚执行，
+        //   会把还原好的焦点又抢走（实测：日志 ok=true，屏幕上还是第一张）。
+        //   先记下目标，兜底逻辑看到有目标就让路。
+        val backToHome = drillStack.isEmpty() && currentTab.key == TAB_HOME
+        if (backToHome) {
+            wantGridFocus = false
+            pendingHomeFocusId = leaving.anchorId.takeIf { it.isNotEmpty() }
+        }
+
         allowTabFocus(false)
         showCurrentPage()
+
+        if (backToHome) {
+            // 这里必须 force：刚按完返回，焦点是系统在网格被藏起来时随手塞给
+            // 下面那排第一张的，不是用户挑的标签 —— 让标签条的守卫放行。
+            if (restoreHomeCardFocus(force = true)) {
+                pendingHomeFocusId = null
+            } else {
+                // 数据可能还在重建，等这一帧画完再试一次
+                rvRecent.post {
+                    if (pendingHomeFocusId != null && restoreHomeCardFocus(force = true)) {
+                        pendingHomeFocusId = null
+                    }
+                }
+            }
+            return true
+        }
         rvGrid.requestFocus()
         return true
     }
@@ -1701,8 +1867,14 @@ class HomeActivity : Activity() {
 
         if (keepFocus) {
             continueAdapter.syncFrom(data.resume)
-            // 看完的那张卡被摘掉后焦点会落到 RecyclerView 自己身上，补一张回去
-            if (isHomeTab() && currentFocus === rvContinue && data.resume.isNotEmpty()) {
+            // 看完的那张卡被摘掉后焦点会落到 RecyclerView 自己身上，补一张回去。
+            //
+            // ★ 但有"待还原的目标"时要让路：从分集网格退回首页时，网格被 hide 掉，
+            //   焦点正好掉到 rvContinue 上，这里补的第一张会盖掉后面还原的那张
+            //   （focusCard 是两层嵌套 post，比还原的 requestFocus 更晚执行）。
+            if (isHomeTab() && currentFocus === rvContinue && data.resume.isNotEmpty() &&
+                pendingHomeFocusId == null
+            ) {
                 focusCard(rvContinue, 0)
             }
         } else {
@@ -1744,11 +1916,23 @@ class HomeActivity : Activity() {
         // 那时焦点还在系统刚给的标签条上，不加就会停在一个没有焦点框的首页。
         // 从详情页/播放器回来时 firstPaint 已经是 false，不会走到这里，
         // 所以不会把用户正在看的那张卡拉走。
-        if (firstPaint && isHomeTab()) restoreFocus(hasResume)
+        if (firstPaint && isHomeTab()) {
+            restoreFocus(hasResume)
+            pendingHomeFocusId = null
+        } else if (isHomeTab() && pendingHomeFocusId != null) {
+            // 回来时数据刚重新拉完、两排都重建过 —— 焦点已经掉了，补回去。
+            // 只在 pendingHomeFocusId 非空时做（也就是"刚从详情页回来"），
+            // 平时切到首页不会走这里抢焦点。
+            if (restoreHomeCardFocus()) pendingHomeFocusId = null
+        }
     }
 
     private fun restoreFocus(hasResume: Boolean) {
-        val target = focusedId ?: App.session.lastItemId
+        // 先按 id 在两排里找。以前是"有继续观看就聚焦继续观看的第一张"，
+        // 从「最近添加」点进去回来时会被拽到上面那排的第一张，等于没还原。
+        if (restoreHomeCardFocus(force = true)) return
+
+        val target = pendingHomeFocusId ?: focusedId ?: App.session.lastItemId
         if (hasResume) {
             val idx = continueIndexOf(target)
             focusCard(rvContinue, if (idx >= 0) idx else 0)
@@ -1756,6 +1940,91 @@ class HomeActivity : Activity() {
             val idx = if (target != null) posterAdapter.indexOfId(target) else -1
             focusCard(rvRecent, if (idx >= 0) idx else 0)
         }
+    }
+
+    /**
+     * 记下焦点现在在哪张卡上。
+     *
+     * 走之前（去详情/播放器/切后台）调用。首页两排的数据回来时会重建 ——
+     * 看完一集，「继续观看」里那张卡会挪到第一位，原来那个 View 被回收，
+     * 系统没法把焦点还原到"同一个 View"上，只能靠 id 找回来。
+     */
+    private fun rememberFocusedCard() {
+        if (!isHomeTab()) return
+        val f = currentFocus ?: return
+        val rv = when {
+            isInside(f, rvContinue) -> rvContinue
+            isInside(f, rvRecent) -> rvRecent
+            else -> return
+        }
+        val pos = itemPosition(rv, f)
+        if (pos < 0) return
+        val item = if (rv === rvContinue) continueAdapter.itemAt(pos) else posterAdapter.itemAt(pos)
+        item?.id?.let { focusedId = it }
+    }
+
+    /**
+     * 回到首页时把焦点还给刚才点开的那张卡。
+     *
+     * 只在首页做：分类页回来不会重建列表，焦点本来就还在原处。
+     *
+     * @return 真的聚焦到那张卡了没有。没找到（数据还没回来）返回 false，
+     *         调用方留着 [pendingHomeFocusId] 等下一次渲染再试。
+     */
+    private fun restoreHomeCardFocus(force: Boolean = false): Boolean {
+        if (!isHomeTab()) return false
+        // 焦点在标签条上说明用户正在挑标签，别抢。
+        // force 用在"首屏渲染/重建"上：那时候焦点是系统随手给的，不是用户挑的。
+        if (!force) {
+            val f = currentFocus
+            if (f != null && isInside(f, rvTabs)) return false
+        }
+
+        val id = pendingHomeFocusId ?: focusedId ?: App.session.lastItemId ?: return false
+
+        val ci = continueIndexOf(id)
+        val pi = posterAdapter.indexOfId(id)
+        if (ci >= 0 && rvContinue.visibility == View.VISIBLE) {
+            focusVisibleCard(rvContinue, ci)
+            return true
+        }
+        if (pi >= 0 && rvRecent.visibility == View.VISIBLE) {
+            focusVisibleCard(rvRecent, pi)
+            return true
+        }
+        return false
+    }
+
+    /**
+     * 卡片已经看得见就直接聚焦，看不见才滚过去。
+     *
+     * 不能用 [focusCard]：那个无条件 `scrollToPositionWithOffset(index, 0)`，
+     * 会把卡片顶到最左边 —— 本来就在眼前，返回一下整排跳一下，很像"按错了"。
+     *
+     * ★ 必须重试：从详情页/网格退回来时，这一排刚 `show()` 出来，
+     *   布局还没跑完，`requestFocus()` 会**静默返回 false** —— 屏幕上没有任何焦点框，
+     *   看起来就像"返回把焦点弄丢了"。等下一帧再试，最多几次就放弃，别跟用户抢焦点。
+     */
+    private fun focusVisibleCard(rv: RecyclerView, index: Int, attempt: Int = 0) {
+        if (index < 0 || index >= (rv.adapter?.itemCount ?: 0)) return
+        // 第一次立刻试；重试隔 32ms —— `post` 只是排进消息队列，可能跑在
+        // 布局之前，连着重试几次也是白试，必须让出至少一帧
+        rv.postDelayed({
+            val vh = rv.findViewHolderForAdapterPosition(index)
+            val ok = vh != null && vh.itemView.requestFocus()
+            if (ok) return@postDelayed
+            if (attempt >= 6) {
+                Log.w(
+                    TAG,
+                    "聚焦卡片放弃 rv=${if (rv === rvContinue) "continue" else "recent"} " +
+                        "index=$index vh=${vh != null}",
+                )
+                return@postDelayed
+            }
+            // 还没布局出来的话先把它滚进可见区，下一轮再要焦点
+            if (vh == null) rv.scrollToPosition(index)
+            focusVisibleCard(rv, index, attempt + 1)
+        }, if (attempt == 0) 0L else 32L)
     }
 
     private fun continueIndexOf(id: String?): Int {
