@@ -38,6 +38,13 @@ data class SourcePolicy(
     val bitrateCapMbps: Double = 12.0,
     val bitratePenaltyPerMbps: Double = 3.0,
     val directPlayBonus: Int = 3,
+    /**
+     * 是否允许用实测链路容量收紧码率上限。
+     *
+     * 打开着，但 `App.linkMbps` 现在恒为 null（这条链路上量不到容量，
+     * 原因见该字段的注释），所以实际永远走 [bitrateCapMbps]。
+     * 将来真能量到容量时不用改这里，直接喂数就行。
+     */
     val useLinkProbe: Boolean = true,
     /** 即使链路探测到更高带宽，也不超过这个上限。Double.MAX_VALUE 表示不限。 */
     val maxCapMbps: Double = Double.MAX_VALUE,

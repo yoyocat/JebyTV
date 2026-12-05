@@ -54,8 +54,10 @@ object SourcePicker {
             else -> 150                                    // av1/vp9/wmv3 → 只能软解
         }
 
-        // 分辨率
-        val h = v?.height ?: 0
+        // 分辨率。按**等效高度**算：宽银幕片源上下裁过边，3840×1776 直接拿
+        // height 去比 1600 只差一点，再宽一点（3840×1600）就完全不算 4K 了，
+        // 而这台电视的瓶颈是解码和带宽，跟画幅比例无关。
+        val h = v?.effectiveHeight ?: 0
         s -= when {
             h > policy.largeHeightThreshold -> policy.largePenalty
             h > policy.fhdHeightThreshold -> policy.fhdPenalty
@@ -73,7 +75,10 @@ object SourcePicker {
             else -> 0
         }
 
-        // 码率：链路探测可用时优先用它；SPEED 预设还会设一个硬上限
+        // 码率上限。正常情况下走预设里的固定上限（12Mbps / SPEED 的 8Mbps）；
+        // 只有真拿到了**链路容量**读数时才会用读数收紧（见 SourcePolicy.useLinkProbe）。
+        // 注意别把播放器的下载速率塞进来 —— 那个数被当前片源码率卡住，
+        // 当上限用会形成"越选越低"的自我强化。
         val mbps = mbps(src, runtimeTicks)
         val cap = if (policy.useLinkProbe && linkMbps != null) {
             minOf(linkMbps, policy.maxCapMbps)

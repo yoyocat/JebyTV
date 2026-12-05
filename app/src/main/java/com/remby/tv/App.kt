@@ -53,10 +53,21 @@ class App : Application(), ImageLoaderFactory {
             private set
 
         /**
-         * 最近一次链路探测结果，供选源与缓冲策略共用。
+         * 链路容量估计（Mbps）。**当前恒为 null** —— 因为这条链路上量不到。
          *
-         * 有有效期：换服务器、换网络之后旧读数没有意义，过期就当没探测过，
-         * 退回预设里的固定码率上限。
+         * 试过两条路，都不成立：
+         *   1. 对媒体地址发 Range 请求测速 —— 探测连接和播放抢带宽，
+         *      同一台服务器同一个文件六次报 1.2 / 2.4 / 3.4 / 6.3 / 31.3 / 40.9 Mbps；
+         *   2. 读播放器 DefaultBandwidthMeter —— 播放器缓冲填满就停手，
+         *      读数被当前片源码率卡住，只能当下界（1080p 播放时报 2.4 Mbps，
+         *      同一时刻 wlan0 是 26~46 Mbps）。
+         *
+         * 把它当容量用会出事：选源上限被压成"当前这条流的码率"，越选越低；
+         * `lowBandwidth` 永远成立，缓冲被砍一半反而更容易卡。
+         * 所以现在没有任何地方写它，选源一律走预设里的固定码率上限。
+         *
+         * 保留这个接缝是为了将来有办法在**空闲时**量一次（比如进详情页前
+         * 静默测一段，不并发播放）；真要有那个数了，再打开 [SourcePolicy.useLinkProbe]。
          */
         private const val LINK_TTL_MS = 10 * 60_000L
 
@@ -71,6 +82,11 @@ class App : Application(), ImageLoaderFactory {
                 SystemClock.elapsedRealtime() - linkAtMs < LINK_TTL_MS
             }
 
+        /**
+         * 写入链路读数。**目前没有调用方**（见 [linkMbps] 的说明）——
+         * 留着是为了将来真能量到容量时能接回来，不要拿它去塞播放器的
+         * 下载速率，那不是容量。
+         */
         fun setLinkMbps(value: Double) {
             linkValue = value
             linkAtMs = SystemClock.elapsedRealtime()

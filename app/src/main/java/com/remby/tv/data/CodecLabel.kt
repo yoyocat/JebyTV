@@ -58,10 +58,13 @@ object CodecLabel {
         ) ?: return null
         val v = src.videoStream ?: return null
         if (v.height <= 0) return null
+        // 和详情页的版本名用同一套分档，同样看等效高度：宽银幕片源被裁掉一截
+        // （3840×1776），按 height 算会从 4K 掉到「高清」，角标和实际播的对不上
+        val h = v.effectiveHeight
         return when {
-            v.height >= 2000 -> "4K"
-            v.height >= 1000 -> "高清"
-            v.height >= 500 -> "标清"
+            h >= 2000 -> "4K"
+            h >= 1000 -> "高清"
+            h >= 500 -> "标清"
             else -> null
         }
     }

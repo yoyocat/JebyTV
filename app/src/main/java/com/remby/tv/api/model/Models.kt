@@ -116,6 +116,21 @@ data class MediaStream(
     val isAudio: Boolean get() = type.equals("Audio", true)
     val isSubtitle: Boolean get() = type.equals("Subtitle", true)
     val codecLower: String get() = codec?.lowercase() ?: ""
+
+    /**
+     * 按 16:9 折算的等效高度。
+     *
+     * 宽银幕片源上下裁过黑边，3840×1776 / 1920×888 这类尺寸的 height 会掉一档，
+     * 拿 height 直接跟 1080 / 2160 比就会把 4K 判成 1080p。
+     * 画幅比例不该影响"这是几 K"的判断，所以**比 16:9 更宽**的按宽度折回去；
+     * 4:3、竖屏这类比 16:9 窄的，height 本身就是它的竖向分辨率，原样用。
+     */
+    val effectiveHeight: Int
+        get() = if (width > 0 && height > 0 && width > height * 16 / 9) {
+            width * 9 / 16
+        } else {
+            height
+        }
 }
 
 @Serializable

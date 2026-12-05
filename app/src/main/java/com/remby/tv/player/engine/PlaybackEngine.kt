@@ -26,6 +26,15 @@ interface PlaybackEngine : AutoCloseable {
      */
     val selectedAudioFormat: Format?
 
+    /**
+     * 引擎自己统计出来的链路码率估计（Mbps）；样本还不够时返回 null。
+     *
+     * 比另发一条 HTTP 探测请求靠谱：探测连接是和播放**抢**带宽的，
+     * 服务端一旦把探测排到后面，读数就会离谱地低。这里的数字来自真实分片下载，
+     * 没有额外流量。
+     */
+    val bandwidthMbps: Double?
+
     /** 绑定媒体并进入可播放状态 */
     fun prepare(mediaItem: MediaItem, startPositionMs: Long)
 

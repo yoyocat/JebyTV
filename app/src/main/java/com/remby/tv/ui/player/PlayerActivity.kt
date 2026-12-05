@@ -24,8 +24,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.ui.PlayerView
 import com.remby.tv.App
+import com.remby.tv.BuildConfig
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
 import com.remby.tv.api.model.MediaSource
@@ -33,7 +35,6 @@ import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
-import com.remby.tv.capability.LinkProbe
 import com.remby.tv.player.Diagnostics
 import com.remby.tv.player.FailureClassifier
 import com.remby.tv.player.FailureKind
@@ -48,6 +49,7 @@ import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
+import java.util.concurrent.atomic.AtomicBoolean
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -88,7 +91,13 @@ class PlayerActivity : Activity() {
 
         private const val AUTO_HIDE_MS = 5_000L
         private const val PROGRESS_INTERVAL_MS = 10_000L
+
+        /** 起播后等多久取一次链路读数（带宽估计头几秒不准） */
+        private const val LINK_SAMPLE_DELAY_MS = 10_000L
         private const val UI_TICK_MS = 500L
+
+        /** 释放超过这个时长就打线程栈（debug 用，见 startReleaseWatchdog） */
+        private const val RELEASE_WARN_MS = 350L
 
         /** 控制条隐藏时，← → 的快捷步长 */
         private const val SEEK_STEP_MS = 10_000L
@@ -199,6 +208,15 @@ class PlayerActivity : Activity() {
 
     /** 本次 Activity 出过画没有 —— 决定缓冲圈要不要延迟 400ms 再显示 */
     private var firstFrameSeen = false
+
+    /**
+     * 本次播放里**真的卡过**没有（已经出画之后又退回缓冲）。
+     *
+     * 这是唯一可信的"网络/解码跟不上"证据 —— 是已经发生的事实，不是估计。
+     * buildEngine 用它决定要不要把缓冲加大。只加不减：卡过一次就说明
+     * 这台机器在这个片源上需要更大余量，再退回小缓冲只会重复卡。
+     */
+    private var rebufferSeen = false
 
     /**
      * **当前这个播放器实例**出过画没有。
@@ -389,16 +407,19 @@ class PlayerActivity : Activity() {
                     return@launch
                 }
                 sources = list
-                // 详情页指定了版本就用那个；对不上（服务端换了 id）就退回第一个
+                // 详情页指定了版本就用那个；没指定（继续观看、外部拉起）或对不上
+                // （服务端换了 id）时，必须自己按同一套打分重选一遍。
+                // 直接取 list[0] 等于绕过 SourcePicker —— 服务端把 4K 版排第一，
+                // 这台 1080p 的电视就会去拉 3.7Mbps 的 2160p HEVC，一直卡缓冲。
                 sourceIndex = wantSourceId
                     ?.let { id -> list.indexOfFirst { it.id == id } }
-                    ?.takeIf { it >= 0 } ?: 0
+                    ?.takeIf { it >= 0 }
+                    ?: bestSourceIndex(list)
                 softLevel = 0
                 attempts = PlaybackPolicy.plan(list.size, sourceIndex)
                 attemptIndex = 0
-                // ★ 链路探测与起播并行，绝不挡在 startSource() 前面：
-                //   它是优化项（缓冲档位、下一次换源），最多能拖 8 秒才出画面。
-                probeLink(list.getOrNull(sourceIndex))
+                // ★ 速率读数在起播之后异步取，绝不挡在 startSource() 前面
+                logBandwidth()
                 startSource()
             } catch (e: CancellationException) {
                 throw e
@@ -406,6 +427,23 @@ class PlayerActivity : Activity() {
                 showError(friendly(e))
             }
         }
+    }
+
+    /**
+     * 没有外部指定版本时的兜底：和详情页用同一套打分挑一条。
+     *
+     * 这条路径原来写死成 `0`，也就是"服务端排第一的那条"。Emby 的
+     * PlaybackInfo 默认把最高画质排在第一位，于是「继续观看」进来必播 4K，
+     * SourcePicker 里那套分辨率/位深/码率扣分完全没生效。
+     */
+    private fun bestSourceIndex(list: List<MediaSource>): Int {
+        val best = SourcePicker.pick(
+            sources = list,
+            runtimeTicks = list.firstOrNull()?.runTimeTicks ?: 0L,
+            linkMbps = App.linkMbps,
+            policy = App.sourcePreset.policy,
+        ) ?: return 0
+        return list.indexOf(best).coerceAtLeast(0)
     }
 
     /**
@@ -420,30 +458,34 @@ class PlayerActivity : Activity() {
     }
 
     /**
-     * 起播之后再探测链路。
+     * 打一条下载速率读数到日志，**只用于诊断，不参与任何决策**。
      *
-     * 结果写进 App.linkMbps，供**下一次** buildEngine / 换源使用；
-     * 探测失败或超时都只是保持旧值，不影响正在播的这条。
+     * 这个数字来自播放器自己的 DefaultBandwidthMeter，它量的是"播放器最近
+     * 一次读数据有多快"。问题在于**播放器自己会节流**：缓冲填满就停手，
+     * 于是这个读数天然被当前片源的码率卡住，只能当链路容量的**下界**，
+     * 不是容量本身。实测 1080p（2.4Mbps 码率）播放时报 2.4 Mbps，
+     * 而同一时刻 wlan0 逐秒采样是 26~46 Mbps。
+     *
+     * 所以它绝不能喂给 App.setLinkMbps()：
+     *   - 选源会把上限压成"当前这条流的码率"，越选越低，自我强化；
+     *   - `lowBandwidth`（<8Mbps）会永远成立，缓冲被从 20s/45s 砍到 10s/20s，
+     *     反而更容易卡。
+     * 之前那个 HTTP Range 探测同样量不准（六次探测 1.2/2.4/3.4/6.3/31.3/40.9
+     * Mbps，探测连接还跟播放抢带宽），已经删掉了。结论是：**这条链路上
+     * 量不到真实容量**，宁可不量。
      *
      * 注意不能塞进 prepareJob：那条协程会被 onNewIntent 取消，
      * 而 runCatching 会连 CancellationException 一起吞掉，
      * 于是旧任务继续往下走、用新的 itemId 起一次播放器。
      */
-    private fun probeLink(src: MediaSource?) {
-        if (src == null) return
+    private fun logBandwidth() {
         linkJob?.cancel()
         linkJob = scope.launch {
-            try {
-                val url = sourceUrl(src)
-                if (url.isEmpty()) return@launch
-                val result = withContext(Dispatchers.IO) {
-                    LinkProbe.probe(url, App.session.token)
-                }
-                if (result.usable) App.setLinkMbps(result.throughputMbps)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // 探测只是优化项，失败就算了
+            // 头 10 秒还在起播/缓冲，估计值不准，等它稳下来
+            delay(LINK_SAMPLE_DELAY_MS)
+            val mbps = engine?.bandwidthMbps ?: return@launch
+            if (mbps > 0) {
+                Log.i(TAG, "download rate ${"%.1f".format(mbps)} Mbps (下界估计，不参与决策)")
             }
         }
     }
@@ -486,16 +528,21 @@ class PlayerActivity : Activity() {
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
         val profile = App.runtimeProfile
-        val link = App.linkMbps
-        val lowBandwidth = link != null && link < 8.0
+        // 这里以前是"链路探测 < 8Mbps 就把缓冲砍到 10s/20s"。那个读数其实量的是
+        // 当前流的下载速率（播放器自己会节流），永远小于 8Mbps，于是每次播放都
+        // 被误判成弱网、缓冲被砍一半 —— 反而更容易卡。现在改成用**真的卡过**
+        // 这个事实：只有中途已经出画又回缓冲了，才把缓冲加大，没出问题就不动。
+        val grown = rebufferSeen
         val config = Media3Config(
             softwareOnly = softLevel > 0,
             videoNeedsFfmpeg = SourcePicker.videoNeedsFfmpeg(src.videoStream),
             audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
                 SourcePicker.preferredAudioStream(src)?.codec,
             ),
-            bufferMinMs = if (lowBandwidth) 10_000 else profile.bufferMinMs,
-            bufferMaxMs = if (lowBandwidth) 20_000 else profile.bufferMaxMs,
+            bufferMinMs = if (grown) minOf(profile.bufferMinMs + 10_000, 30_000)
+            else profile.bufferMinMs,
+            bufferMaxMs = if (grown) minOf(profile.bufferMaxMs + 15_000, 60_000)
+            else profile.bufferMaxMs,
             token = App.session.token,
         )
         val newEngine = Media3Engine(this, config)
@@ -518,6 +565,11 @@ class PlayerActivity : Activity() {
                         updatePlayButton()
                     }
                     Player.STATE_BUFFERING -> {
+                        // 已经出过画又回缓冲 = 真的卡了，记下来给下一次 buildEngine
+                        if (firstFrameSeen) {
+                            rebufferSeen = true
+                            Log.w(TAG, "中途缓冲 pos=${player?.currentPosition}")
+                        }
                         // 起播时立刻转，中途小缓冲延迟 400ms 再转，免得一闪一闪
                         showLoading("正在缓冲…", if (firstFrameSeen) 400L else 0L)
                     }
@@ -555,6 +607,10 @@ class PlayerActivity : Activity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // 只认当前这个播放器。换源、释放的过程中旧播放器还会继续回调，
+                // 尤其是 release() 超时 —— Media3 不往外抛，而是给监听器发一条
+                // onPlayerError，当成播放失败处理就会在退出时把播放重新拉起来。
+                if (engine !== newEngine) return
                 onPlaybackFailure(error)
             }
         })
@@ -595,11 +651,50 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(progressTicker)
         playerView.player = null
-        engine?.let { e ->
+        // 先摘掉引用再释放：release() 超时会回调 onPlayerError，
+        // 那时 engine 已经不是这个了，监听器里的 `engine !== newEngine` 才会生效
+        val dying = engine
+        engine = null
+        dying?.let { e ->
+            val finished = AtomicBoolean(false)
+            if (BuildConfig.DEBUG) startReleaseWatchdog(finished)
+            val t0 = SystemClock.elapsedRealtime()
             runCatching { e.player.stop() }
             runCatching { e.close() }
+            val cost = SystemClock.elapsedRealtime() - t0
+            if (cost > 300L) Log.w(TAG, "释放播放器耗时 ${cost}ms")
+            finished.set(true)
         }
-        engine = null
+    }
+
+    /**
+     * 释放看门狗（仅 debug）。
+     *
+     * 真机上偶尔出现 `ExoTimeoutException: Player release timed out` —— release()
+     * 等播放线程回应 EXIT 等满 5 秒。播放线程是解码/渲染线程，不是下载线程，
+     * 所以卡住的多半是 `MediaCodec.release()` / Surface 摘除这类 native 调用。
+     * 真卡住时把相关线程的 Java 栈打出来，才能确定是哪一步。
+     */
+    private fun startReleaseWatchdog(finished: AtomicBoolean) {
+        Thread {
+            runCatching {
+                Thread.sleep(RELEASE_WARN_MS)
+                if (finished.get()) return@Thread
+                Log.w(TAG, "release 超过 ${RELEASE_WARN_MS}ms 未返回，打线程栈")
+                Thread.getAllStackTraces().forEach { (t, st) ->
+                    val name = t.name
+                    val interesting = name.startsWith("ExoPlayer") ||
+                        name.contains("Codec") || name.contains("OMX") ||
+                        name.contains("Surface") || name == "main"
+                    if (!interesting) return@forEach
+                    Log.w(TAG, "STUCK[$name] ${t.state}\n" + st.joinToString("\n") { "    at $it" })
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "release-watchdog"
+            start()
+        }
     }
 
     // ------------------------------------------------------------ 音轨 / 字幕
@@ -844,6 +939,12 @@ class PlayerActivity : Activity() {
 
     private fun onPlaybackFailure(error: PlaybackException) {
         Log.w(TAG, "onPlaybackFailure ${error.errorCodeName}: ${error.message}", error)
+        // 退出中 / 正在拆播放器：这时候的错误不是"播不下去"，重试只会把播放拉回来
+        if (destroyed) return
+        if (error.isTeardownTimeout()) {
+            Log.w(TAG, "释放播放器超时，不是播放失败，不降级")
+            return
+        }
         val kind = FailureClassifier.classify(error)
         val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
         when {
@@ -868,6 +969,20 @@ class PlayerActivity : Activity() {
             }
         }
         escalate(error.errorCodeName, kind)
+    }
+
+    /**
+     * 是不是"拆播放器"时的超时，而不是播放本身出错。
+     *
+     * Media3 在 release() / detach surface 等不到播放线程退出时，不往外抛异常，
+     * 而是用 `ExoPlaybackException.createForUnexpected(ExoTimeoutException, ...)`
+     * 给每个监听器发一条 onPlayerError。日志里看着像"未捕获异常"，
+     * 其实是回调 —— 但当成播放失败就会触发降级重启，退出播放器时能把播放又拉起来。
+     */
+    private fun PlaybackException.isTeardownTimeout(): Boolean {
+        val cause = cause as? ExoTimeoutException ?: return false
+        return cause.timeoutOperation == ExoTimeoutException.TIMEOUT_OPERATION_RELEASE ||
+            cause.timeoutOperation == ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE
     }
 
     /**
@@ -965,7 +1080,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun reportStopped() {
-        val pos = (player?.currentPosition ?: resumeMs).coerceAtLeast(0L)
+        // currentPosition 在引擎已经挂掉时是 0，这时要用 ticker 记下的位置，
+        // 否则上报 0 等于把进度清零
+        val pos = player?.currentPosition?.takeIf { it > 0 } ?: resumeMs
         // 先把进度写进首页缓存：返回时那张卡的进度条直接是新的，不用重新拉列表
         App.repo.applyLocalProgress(itemId, pos.msToTicks())
 
@@ -995,6 +1112,9 @@ class PlayerActivity : Activity() {
         override fun run() {
             if (destroyed) return
             val p = player ?: return
+            // 位置必须一直记着。播放线程卡死或被释放时 currentPosition 会返回 0，
+            // 那时候再去问就晚了 —— 换源重启会退回**片头**（实测丢过 11 分钟进度）。
+            rememberPosition(p)
             // 控制条收起来时不用刷。一场两小时的片子，这里每秒两次
             // String.format + SeekBar 重绘，纯属白烧 CPU
             if (!controlsVisible) {
@@ -1018,6 +1138,19 @@ class PlayerActivity : Activity() {
             updatePlayButton()
             ui.postDelayed(this, UI_TICK_MS)
         }
+    }
+
+    /**
+     * 记住最后一个可信位置。
+     *
+     * 只在 READY 时采信：卡缓冲时位置是冻住的，播放线程出问题时是 0，
+     * 这两种情况都不该覆盖掉上一个好位置。用户往回拖时位置会跟着变小，
+     * 所以这里不做"只增不减"。
+     */
+    private fun rememberPosition(p: Player) {
+        if (p.playbackState != Player.STATE_READY) return
+        val pos = p.currentPosition
+        if (pos > 0) resumeMs = pos
     }
 
     private fun startUiTicker() {

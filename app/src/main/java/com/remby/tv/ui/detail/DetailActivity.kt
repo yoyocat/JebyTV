@@ -357,10 +357,14 @@ class DetailActivity : Activity() {
         val v = src.videoStream
         val parts = ArrayList<String>(4)
         if (v != null) {
+            // 分档看**等效高度**，不能直接看 height：宽银幕片源上下裁过黑边，
+            // 3840×1776 会被判成 1080p、1920×888 被判成 720p，
+            // 用户看到的版本名整整错一档 —— 选"1080p"其实拿到的是 4K 那个。
+            val h = v.effectiveHeight
             when {
-                v.height >= 2000 -> parts.add("4K")
-                v.height >= 1000 -> parts.add("1080p")
-                v.height >= 700 -> parts.add("720p")
+                h >= 2000 -> parts.add("4K")
+                h >= 1000 -> parts.add("1080p")
+                h >= 700 -> parts.add("720p")
                 v.height > 0 -> parts.add("${v.height}p")
             }
             when (v.codecLower) {
@@ -476,7 +480,10 @@ class DetailActivity : Activity() {
                 itemId = it.id,
                 title = it.displayName,
                 startMs = start,
-                mediaSourceId = if (userPickedSource) currentSource()?.id else null,
+                // 用户没手动选过时，currentSource() 就是上面 SourcePicker 挑出来的
+                // 那条 —— 必须传下去。传 null 会让播放器退回 PlaybackInfo 的
+                // 第一条（通常是 4K 版），等于把自动选源的结果丢掉。
+                mediaSourceId = currentSource()?.id,
                 audioOrdinal = if (userPickedAudio) audioOrdinal else PlayerActivity.TRACK_AUTO,
                 subtitleOrdinal = when {
                     !userPickedSub -> PlayerActivity.TRACK_AUTO

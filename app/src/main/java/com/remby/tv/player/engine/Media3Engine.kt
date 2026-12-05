@@ -18,6 +18,8 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.upstream.BandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.remby.tv.api.Net
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
@@ -43,12 +45,19 @@ class Media3Engine(
     config: Media3Config,
 ) : PlaybackEngine {
 
-    private val exoPlayer: ExoPlayer = build(context, config)
+    private val bandwidthMeter: BandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
+    private val exoPlayer: ExoPlayer = build(context, config, bandwidthMeter)
 
     override val player: Player get() = exoPlayer
 
     override val selectedAudioFormat: Format?
         get() = runCatching { exoPlayer.audioFormat }.getOrNull()
+
+    override val bandwidthMbps: Double?
+        get() = runCatching { bandwidthMeter.bitrateEstimate }
+            .getOrNull()
+            ?.takeIf { it > 0L }
+            ?.let { it / 1_000_000.0 }
 
     override fun prepare(mediaItem: MediaItem, startPositionMs: Long) {
         val uri = mediaItem.localConfiguration?.uri?.toString()?.substringBefore('?')
@@ -69,7 +78,11 @@ class Media3Engine(
     private companion object {
         const val TAG = "RembyTV"
 
-        fun build(context: Context, config: Media3Config): ExoPlayer {
+        fun build(
+            context: Context,
+            config: Media3Config,
+            bandwidthMeter: BandwidthMeter,
+        ): ExoPlayer {
             val videoMode = when {
                 config.softwareOnly -> DecoderMode.FFMPEG
                 config.videoNeedsFfmpeg -> DecoderMode.FFMPEG
@@ -94,10 +107,18 @@ class Media3Engine(
                     }
                 }
             val dsFactory = DefaultDataSource.Factory(context, okFactory)
+            // 缓冲档位打出来：这一版改过"什么时候加缓冲"的判据，
+            // 出问题时一眼能看出用的是 20s/45s 还是加大过的档。
+            Log.i(
+                TAG,
+                "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms soft=${config.softwareOnly}",
+            )
+
             val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
 
             return ExoPlayer.Builder(context, renderers)
                 .setMediaSourceFactory(mediaSourceFactory)
+                .setBandwidthMeter(bandwidthMeter)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
