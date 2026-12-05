@@ -159,6 +159,7 @@ class HomeActivity : Activity() {
     private lateinit var miFilter: TextView
     private lateinit var miSettings: TextView
     private lateinit var tvContinueTitle: TextView
+    private lateinit var tvRecentTitle: TextView
     private lateinit var rvContinue: RecyclerView
     private lateinit var rvRecent: RecyclerView
     private lateinit var pageHome: View
@@ -439,6 +440,7 @@ class HomeActivity : Activity() {
         miFilter = findViewById(R.id.miFilter)
         miSettings = findViewById(R.id.miSettings)
         tvContinueTitle = findViewById(R.id.tvContinueTitle)
+        tvRecentTitle = findViewById(R.id.tvRecentTitle)
         rvContinue = findViewById(R.id.rvContinue)
         rvRecent = findViewById(R.id.rvRecent)
         pageHome = findViewById(R.id.pageHome)
@@ -1417,6 +1419,18 @@ class HomeActivity : Activity() {
     private fun renderHome(data: Repo.HomeData, keepFocus: Boolean) {
         val hasResume = data.resume.isNotEmpty()
 
+        // ★「最近添加」必须无条件渲染，不能塞进 else 分支里。
+        //
+        // 之前只在 keepFocus=false 时 submit，理由是"重新 submit 会丢焦点"。
+        // 但 onCreate 里 buildTabs() → showCurrentPage() 也会走 keepFocus=true 这条路，
+        // 而那时 Activity 是新的、posterAdapter 是空的 —— 于是进程还活着时第二次
+        // 打开应用（冷启动不会有缓存，所以第一次正常），「继续观看」有内容、
+        // 「最近添加」整排空白。
+        //
+        // 现在把"丢焦点"这件事交给 PosterAdapter.submit 自己判断：
+        // 数据没变就直接返回，数据变了才 notifyDataSetChanged。
+        posterAdapter.submit(data.recent)
+
         if (keepFocus) {
             continueAdapter.syncFrom(data.resume)
             // 看完的那张卡被摘掉后焦点会落到 RecyclerView 自己身上，补一张回去
@@ -1425,7 +1439,6 @@ class HomeActivity : Activity() {
             }
         } else {
             continueAdapter.submit(data.resume)
-            posterAdapter.submit(data.recent)
         }
 
         if (hasResume) {
@@ -1434,6 +1447,16 @@ class HomeActivity : Activity() {
         } else {
             tvContinueTitle.hide()
             rvContinue.hide()
+        }
+
+        // 没内容就别留一个孤零零的"最近添加"标题 —— 那看起来就是坏了。
+        // 标题藏掉，让上面的"继续观看"或下面的提示语占满整屏。
+        if (data.recent.isEmpty()) {
+            tvRecentTitle.hide()
+            rvRecent.hide()
+        } else {
+            tvRecentTitle.show()
+            rvRecent.show()
         }
 
         if (isHomeTab()) {
@@ -1446,8 +1469,14 @@ class HomeActivity : Activity() {
 
         val firstPaint = !homeShown
         homeShown = true
-        // 只在首页确实显示着的时候抢焦点，否则会把焦点从分类页拽走
-        if (firstPaint && !keepFocus && isHomeTab()) restoreFocus(hasResume)
+        // 只在首页确实显示着的时候抢焦点，否则会把焦点从分类页拽走。
+        //
+        // 这里**不能**再加 !keepFocus：Activity 重建后第一次渲染走的正是
+        // keepFocus=true（onCreate 里 buildTabs → showCurrentPage 用的是缓存），
+        // 那时焦点还在系统刚给的标签条上，不加就会停在一个没有焦点框的首页。
+        // 从详情页/播放器回来时 firstPaint 已经是 false，不会走到这里，
+        // 所以不会把用户正在看的那张卡拉走。
+        if (firstPaint && isHomeTab()) restoreFocus(hasResume)
     }
 
     private fun restoreFocus(hasResume: Boolean) {

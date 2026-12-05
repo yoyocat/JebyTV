@@ -19,6 +19,10 @@ import kotlinx.coroutines.coroutineScope
  */
 class Repo(private val session: Session) {
 
+    private companion object {
+        const val TAG = "RembyTV"
+    }
+
     /**
      * 下面这些缓存都是"IO 线程写、主线程读"，必须 @Volatile。
      * 少了它 JVM 没有可见性保证，主线程可能一直看到旧的 null，表现为
@@ -88,14 +92,44 @@ class Repo(private val session: Session) {
         val api = server
 
         // 两个请求并行发：面板 RTT 205ms，串着发首屏就白多等一个来回
-        val (resume, recentResult) = coroutineScope {
-            val r = async { runCatching { api.resume(uid, 12) }.getOrDefault(emptyList()) }
+        val (resumeResult, recentResult) = coroutineScope {
+            val r = async { runCatching { api.resume(uid, 12) } }
             val l = async { runCatching { api.latest(uid, 60) } }
             r.await() to l.await()
         }
-        val recent = recentResult.getOrElse {
-            // 两个都挂了才向上抛，让 UI 显示错误
-            if (resume.isEmpty()) throw it else emptyList()
+        val resume = resumeResult.getOrElse {
+            android.util.Log.w(TAG, "loadHome resume 失败: ${it.javaClass.simpleName}: ${it.message}")
+            emptyList()
+        }
+
+        // 「最近添加」失败不能直接把整排清空。
+        // 以前是 `if (resume.isEmpty()) throw else emptyList()` —— 继续观看能取到，
+        // 就说明网络是通的，这时候「最近添加」单独失败会让首页下半屏一片空白，
+        // 而且没有任何提示。三级兜底：
+        //   1. /Items/Latest（服务端专门的接口，最准）
+        //   2. 普通列表按 DateCreated 倒序（同一份数据，走另一条服务端代码路径）
+        //   3. 上一次缓存里的内容（宁可看旧的，也不给用户看空白）
+        val recent = recentResult.getOrElse { e ->
+            android.util.Log.w(TAG, "loadHome latest 失败: ${e.javaClass.simpleName}: ${e.message}")
+            val fallback = runCatching {
+                api.items(
+                    userId = uid,
+                    includeTypes = "Movie,Series",
+                    recursive = true,
+                    sortBy = "DateCreated",
+                    sortOrder = "Descending",
+                    limit = 60,
+                ).items
+            }.onFailure {
+                android.util.Log.w(TAG, "loadHome 兜底列表也失败: ${it.javaClass.simpleName}: ${it.message}")
+            }.getOrDefault(emptyList())
+
+            when {
+                fallback.isNotEmpty() -> fallback
+                else -> homeCache?.recent.orEmpty()
+            }.also {
+                if (it.isEmpty() && resume.isEmpty()) throw e
+            }
         }
 
         val resumeIds = resume.map { it.id }.toHashSet()

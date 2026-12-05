@@ -26,10 +26,31 @@ class PosterAdapter(
 
     private val data = ArrayList<BaseItem>()
 
+    /**
+     * 换一批数据。
+     *
+     * 内容没变就**什么都不做** —— 这里用的是 notifyDataSetChanged，
+     * 一调就会把所有 ViewHolder 重建一遍、焦点掉回 RecyclerView 身上。
+     * 从详情页/播放器回来、或者 Activity 重建后补渲染，都会拿同一份缓存
+     * 再 submit 一次，靠这个提前返回保住焦点。
+     *
+     * 以前调用方是靠"keepFocus 时不调 submit"来避免这个问题的，
+     * 结果 Activity 重建后列表压根没被填过，整排空着（见 renderHome 的注释）。
+     */
     fun submit(list: List<BaseItem>) {
+        if (sameAs(list)) return
         data.clear()
         data.addAll(list)
         notifyDataSetChanged()
+    }
+
+    /** 按 id 和顺序比。名字/进度变了但 id 没变时也返回 true —— 海报墙不显示进度 */
+    private fun sameAs(list: List<BaseItem>): Boolean {
+        if (list.size != data.size) return false
+        for (i in list.indices) {
+            if (list[i].id != data[i].id) return false
+        }
+        return true
     }
 
     fun itemAt(pos: Int): BaseItem? = data.getOrNull(pos)
