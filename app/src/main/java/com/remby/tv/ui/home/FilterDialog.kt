@@ -236,12 +236,22 @@ class FilterDialog(
         )
 
         /**
+         * 年份往回列多少年。再往前的合成一档"XX 年以前"。
+         *
+         * 这个库最老的片子是 1915 年的，逐年列出来要 110 多行，翻都翻不动。
+         * 20 年覆盖到 2007，日常够用；真要找老片用最后那一档再自己缩小范围。
+         */
+        private const val YEARS_BACK = 20
+
+        /**
          * 维度顺序就是 ← → 的顺序。
          *
          * 类型排在第二：它是最常用的那一维，一进来按一下右键就到。
-         * 年份没做成"一年一行"（那要按十几下），给了三档 ——
+         *
+         * 年份是逐年列出来的（不是"今年/去年/前年"那种相对档）：
+         * 相对档选不到"2022 年"这种具体年份，而这恰恰是最常要的。
          * 面板不认 Years=2020-2025 这种区间写法（实测 500），
-         * 只能靠 Min/MaxPremiereDate 表达，所以档位是固定的几段。
+         * 只能靠 Min/MaxPremiereDate 表达，所以一年就是一条。
          */
         fun buildSections(f: LibraryFilter, genres: List<String>): List<Section> {
             val now = Calendar.getInstance().get(Calendar.YEAR)
@@ -261,16 +271,45 @@ class FilterDialog(
             }
             val genre = Section("类型", multi = true, genreOpts)
 
-            val yearOpts = listOf(
-                Triple("全部", f.year == 0 && f.beforeYear == 0 && f.recentMonths == 0, f.copy(year = 0, beforeYear = 0, recentMonths = 0)),
-                Triple("最近 12 个月", f.recentMonths == 12, f.copy(year = 0, beforeYear = 0, recentMonths = 12)),
-                Triple("$now 年", f.year == now, f.copy(year = now, beforeYear = 0, recentMonths = 0)),
-                Triple("${now - 1} 年", f.year == now - 1, f.copy(year = now - 1, beforeYear = 0, recentMonths = 0)),
-                Triple("${now - 2} 年", f.year == now - 2, f.copy(year = now - 2, beforeYear = 0, recentMonths = 0)),
-                Triple("${now - 5} 年以后", f.year == now - 5, f.copy(year = now - 5, beforeYear = 0, recentMonths = 0)),
-                Triple("${now - 10} 年以前", f.beforeYear == now - 10, f.copy(year = 0, beforeYear = now - 10, recentMonths = 0)),
+            // 逐年列。以前是"今年/去年/前年/5 年以后/10 年以前"几个固定档，
+            // 想要 2022 这种具体年份根本选不到；而且"5 年以后"那一档的 next 其实
+            // 只筛了那一年，标签跟行为对不上，顺手一起去掉了。
+            val yearOpts = ArrayList<Option>(YEARS_BACK + 3)
+            yearOpts.add(
+                Option(
+                    "全部",
+                    f.year == 0 && f.beforeYear == 0 && f.recentMonths == 0,
+                    f.copy(year = 0, beforeYear = 0, recentMonths = 0),
+                ),
             )
-            val year = Section("年份", multi = false, yearOpts.map { Option(it.first, it.second, it.third) })
+            yearOpts.add(
+                Option(
+                    "最近 12 个月",
+                    f.recentMonths == 12,
+                    f.copy(year = 0, beforeYear = 0, recentMonths = 12),
+                ),
+            )
+            for (y in now downTo now - YEARS_BACK + 1) {
+                yearOpts.add(
+                    Option(
+                        "$y 年",
+                        f.year == y && f.recentMonths == 0,
+                        f.copy(year = y, beforeYear = 0, recentMonths = 0),
+                    ),
+                )
+            }
+            // 这一档是"不含列表里最早那一年"，所以取 now-YEARS_BACK+1：
+            // 列表最低是 2007，这一档就是"2007 年以前"。取 now-YEARS_BACK 的话
+            // 2006 年既不在列表里、也不在"以前"里，正好漏掉一整年。
+            val olderThan = now - YEARS_BACK + 1
+            yearOpts.add(
+                Option(
+                    "$olderThan 年以前",
+                    f.beforeYear == olderThan,
+                    f.copy(year = 0, beforeYear = olderThan, recentMonths = 0),
+                ),
+            )
+            val year = Section("年份", multi = false, yearOpts)
 
             val langOpts = ArrayList<Option>(LANGS.size)
             LANGS.forEach { (v, label) ->

@@ -59,6 +59,24 @@ class LibraryFilterTest {
     }
 
     @Test
+    fun `年份、类型、语言三个维度同时生效`() {
+        // 面板对这几个参数是"与"的关系，实测 2022 + 喜剧 + 中文 = 10 条
+        // （单独：喜剧 6377、中文 1797、2022 年 2190）
+        val p = LibraryFilter(genres = setOf("喜剧"), year = 2022, languages = setOf("chi")).params()
+        assertEquals("喜剧", p["Genres"])
+        assertEquals("chi", p["AudioLanguages"])
+        assertEquals("2022-01-01", p["MinPremiereDate"])
+        assertEquals("2022-12-31", p["MaxPremiereDate"])
+    }
+
+    @Test
+    fun `更早只发上限`() {
+        val p = LibraryFilter(beforeYear = 2006).params()
+        assertEquals("2006-01-01", p["MaxPremiereDate"])
+        assertNull(p["MinPremiereDate"])
+    }
+
+    @Test
     fun `空条件也能还原`() {
         assertEquals(LibraryFilter.NONE, LibraryFilter.decode(LibraryFilter.NONE.encode()))
     }
