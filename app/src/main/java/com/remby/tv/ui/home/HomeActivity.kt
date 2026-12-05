@@ -409,12 +409,12 @@ class HomeActivity : Activity() {
             }
             if (f != null && (isInside(f, rvContinue) || isInside(f, rvRecent))) {
                 val rv = if (isInside(f, rvContinue)) rvContinue else rvRecent
-                val pos = rv.getChildAdapterPosition(f)
+                val pos = itemPosition(rv, f)
                 val last = (rv.adapter?.itemCount ?: 0) - 1
                 val left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT
                 // 到两端了别让焦点跑到标签栏 —— 老人会以为自己按错了，
                 // 而且再想回到原来那张卡片就得重新找
-                if ((left && pos <= 0) || (!left && pos >= last)) {
+                if (pos >= 0 && ((left && pos <= 0) || (!left && pos >= last))) {
                     toast(if (left) "已经是最左边了" else "已经是最右边了")
                     return true
                 }
@@ -444,8 +444,10 @@ class HomeActivity : Activity() {
         when {
             drillStack.isNotEmpty() -> {
                 if (!isInside(f, rvGrid)) return false
-                val pos = rvGrid.getChildAdapterPosition(f)
-                if (pos !in 0 until gridSpan) return false
+                val pos = itemPosition(rvGrid, f)
+                // pos < 0 = 焦点在网格自己身上（数据还没到），没有"上一行"可退，
+                // 直接回标签条
+                if (pos >= 0 && pos !in 0 until gridSpan) return false
             }
 
             currentTab.key == TAB_HOME -> {
@@ -457,16 +459,16 @@ class HomeActivity : Activity() {
 
             currentTab.key == TAB_SEARCH -> {
                 if (!isInside(f, rvSearch)) return false
-                val pos = rvSearch.getChildAdapterPosition(f)
-                if (pos !in 0 until gridSpan) return false
+                val pos = itemPosition(rvSearch, f)
+                if (pos >= 0 && pos !in 0 until gridSpan) return false
                 etSearch.requestFocus()
                 return true
             }
 
             else -> {
                 if (!isInside(f, rvGrid)) return false
-                val pos = rvGrid.getChildAdapterPosition(f)
-                if (pos !in 0 until gridSpan) return false
+                val pos = itemPosition(rvGrid, f)
+                if (pos >= 0 && pos !in 0 until gridSpan) return false
             }
         }
         focusTab(currentTabIndex)
@@ -958,7 +960,7 @@ class HomeActivity : Activity() {
             }
 
             val f = currentFocus ?: return@post
-            val idx = rvTabs.getChildAdapterPosition(f)
+            val idx = itemPosition(rvTabs, f)
             if (idx < 0) return@post
             if (idx == currentTabIndex) {
                 tabSwitchJob?.cancel()
@@ -1072,6 +1074,23 @@ class HomeActivity : Activity() {
             p = (p as? View)?.parent
         }
         return v === container
+    }
+
+    /**
+     * 焦点在某个 RecyclerView 里是第几项；不在里面（或者焦点就落在 RecyclerView
+     * 自己身上）返回 -1。
+     *
+     * **不能**直接 `rv.getChildAdapterPosition(f)`：那个方法要求传进去的必须是
+     * RecyclerView 的**直接子 View**，内部会把它的 LayoutParams 强转成
+     * RecyclerView.LayoutParams。焦点落在 rvGrid 自己身上时（筛选刚生效、
+     * 卡片还没回来，焦点只能先停在网格上），rvGrid 的 LayoutParams 是外层
+     * FrameLayout 的 —— 直接 ClassCastException 崩掉。实测就崩在这里。
+     *
+     * findContainingItemView 会自己往上找那一项，找不到返回 null，不会抛。
+     */
+    private fun itemPosition(rv: RecyclerView, f: View): Int {
+        val item = rv.findContainingItemView(f) ?: return -1
+        return rv.getChildAdapterPosition(item)
     }
 
     private fun setBarDim(dim: Boolean) {
