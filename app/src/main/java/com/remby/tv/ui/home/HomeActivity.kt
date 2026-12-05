@@ -630,7 +630,27 @@ class HomeActivity : Activity() {
 
     // ------------------------------------------------------------ 搜索页：手机扫码
 
+    /**
+     * 露出"还没输入"的提示 + 扫码入口。
+     *
+     * ★ 这块浮层在布局里是 `content` 下和 pageHome **平级**的居中层，不在搜索页里面 ——
+     * 只要在别的页面上被 show 一次，就直接叠在首页海报上了。
+     *
+     * 实测踩过：Activity 重建时 EditText 会从 savedInstanceState 恢复文本，
+     * `setText` 会触发 TextWatcher；文本是空的时候那条回调里调了这里，
+     * 而此刻页面早已被 onCreate 摆成了首页 —— 于是"输入片名，拼音也行"
+     * 压在首页正中间（二维码那半边因为在搜索页外被丢弃，所以只剩文字）。
+     *
+     * 所以这里必须自己确认"确实停在搜索页"，不能信任调用方。
+     */
     private fun showSearchIdle() {
+        if (currentTab.key != TAB_SEARCH || drillStack.isNotEmpty()) {
+            // 走到这里说明有人在不该露的时候要露（最常见的来源见上面那段注释）。
+            // 打一条日志：真再出现叠层，先看这条就知道是哪个时机。
+            Log.i(TAG, "不在搜索页，忽略搜索空闲层 tab=${currentTab.key} drill=${drillStack.size}")
+            hideSearchIdle()
+            return
+        }
         hideStatus()
         ensureSearchQr()
         searchIdle.show()
