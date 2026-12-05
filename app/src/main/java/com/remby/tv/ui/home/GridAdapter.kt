@@ -66,6 +66,12 @@ class GridAdapter(
 
     fun itemAt(pos: Int): BaseItem? = data.getOrNull(pos)
 
+    /** 某个条目在第几个位置；没有返回 -1。从下一层返回时用来把焦点摆回原来那张卡 */
+    fun indexOfId(id: String?): Int {
+        if (id.isNullOrEmpty()) return -1
+        return data.indexOfFirst { it.id == id }
+    }
+
     fun isEmpty(): Boolean = data.isEmpty()
 
     override fun getItemCount(): Int = data.size

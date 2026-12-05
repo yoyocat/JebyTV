@@ -144,6 +144,69 @@ class Session(context: Context) {
     val isLoggedIn: Boolean
         get() = !token.isNullOrEmpty() && !userId.isNullOrEmpty()
 
+    // ------------------------------------------------------------ 媒体库默认值
+
+    /**
+     * 每个媒体库的默认排序 / 默认筛选。
+     *
+     * 一行一个库：`库id \t 排序下标 \t 筛选编码`（后两项为空表示没设过）。
+     * 用途是给家里老人配一次就长期生效 —— 比如"电影"固定成"国产 + 按添加日期"，
+     * 不用每次进标签都手动改一遍。
+     *
+     * 排序下标是 `HomeActivity.sortOptions` 的下标，筛选编码见 [LibraryFilter.encode]。
+     * 下标越界一律当没设过（排序选项以后可能增减），别让一条旧数据把首页弄崩。
+     */
+    private var libraryPrefsRaw: String
+        get() = sp.getString("libraryPrefs", "").orEmpty()
+        set(v) = sp.edit().putString("libraryPrefs", v).apply()
+
+    private fun libraryPrefs(): MutableMap<String, Array<String>> {
+        val map = LinkedHashMap<String, Array<String>>()
+        libraryPrefsRaw.lineSequence().forEach { line ->
+            val p = line.split('\t')
+            if (p.size >= 3 && p[0].isNotEmpty()) {
+                map[p[0]] = arrayOf(p[1], p[2])
+            }
+        }
+        return map
+    }
+
+    private fun writeLibraryPrefs(map: Map<String, Array<String>>) {
+        libraryPrefsRaw = map.entries
+            .filter { it.value[0].isNotEmpty() || it.value[1].isNotEmpty() }
+            .joinToString("\n") { "${it.key}\t${it.value[0]}\t${it.value[1]}" }
+    }
+
+    /** 这个库的默认排序下标；没设过返回 null（由调用方决定默认用哪个） */
+    fun librarySort(libId: String): Int? =
+        libraryPrefs()[libId]?.get(0)?.takeIf { it.isNotEmpty() }?.toIntOrNull()
+
+    fun setLibrarySort(libId: String, index: Int) {
+        val map = libraryPrefs()
+        val cur = map[libId] ?: arrayOf("", "")
+        map[libId] = arrayOf(index.toString(), cur[1])
+        writeLibraryPrefs(map)
+    }
+
+    /** 这个库的默认筛选；没设过返回 null */
+    fun libraryFilter(libId: String): LibraryFilter? {
+        val raw = libraryPrefs()[libId]?.get(1)?.takeIf { it.isNotEmpty() } ?: return null
+        return LibraryFilter.decode(raw)
+    }
+
+    fun setLibraryFilter(libId: String, filter: LibraryFilter) {
+        val map = libraryPrefs()
+        val cur = map[libId] ?: arrayOf("", "")
+        map[libId] = arrayOf(cur[0], filter.encode())
+        writeLibraryPrefs(map)
+    }
+
+    fun clearLibraryPrefs(libId: String) {
+        val map = libraryPrefs()
+        map.remove(libId)
+        writeLibraryPrefs(map)
+    }
+
     fun saveLogin(
         server: String,
         token: String,

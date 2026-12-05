@@ -4,9 +4,11 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -90,11 +92,22 @@ class HomeActivity : Activity() {
         private const val TAB_HOME = "home"
         private const val TAB_SEARCH = "search"
 
+        private const val TAG = "RembyTV"
+
         /**
          * 焦点停在媒体库标签上多久才真的切过去（见 scheduleTabSync）。
          * 2 秒太久了，等得人以为没反应；700ms 已经够挡住"一路划过去"的连按。
          */
         private const val TAB_DWELL_MS = 700L
+
+        /**
+         * 按过 ←/→ 之后多久之内的焦点变化，才算"用户在挑标签"。
+         *
+         * 只为了排除"焦点被系统丢到标签条上"那种被动变化。真正的按键 → 焦点
+         * 变化是同一帧或下一帧发生的，500ms 绰绰有余；给太长反而会把
+         * 一次误落的焦点也算进去。
+         */
+        private const val TAB_MOVE_WINDOW_MS = 500L
 
         /**
          * 分页缓存最多留几份。12 个库各一份 + 当前正在看的合集/剧集，
@@ -129,13 +142,19 @@ class HomeActivity : Activity() {
         var token: Any? = null
     }
 
-    /** 往里钻的一层：合集里的片子、剧集里的分集 */
+    /**
+     * 往里钻的一层：合集里的片子、剧集里的分集。
+     *
+     * [anchorId] 是"点进这一层时点的那张卡"。返回上一层时焦点要回到它身上 ——
+     * 一部剧几十集、一个库几百部，退回第一张等于让老人从头再找一遍。
+     */
     private data class Drill(
         val id: String,
         val title: String,
         val types: String,
         val recursive: Boolean,
         val sortBy: String,
+        val anchorId: String = "",
     )
 
     /** 网格页当前该显示什么 */
@@ -198,6 +217,14 @@ class HomeActivity : Activity() {
     private val tabSort = HashMap<String, Int>()
     private val tabFilter = HashMap<String, LibraryFilter>()
 
+    /**
+     * 网格重新渲染后要把焦点摆到哪个条目上。
+     *
+     * 只在一个场景用：从剧集/合集里按返回退回上一层时，回到当初点开它的那张卡。
+     * 其他场景都是 null，落到第一张。
+     */
+    private var pendingFocusId: String? = null
+
     /** 媒体库 id → 类型名列表。取一次就够，切标签不重取。 */
     private val genreCache = HashMap<String, List<String>>()
     private val genreLoading = HashSet<String>()
@@ -221,13 +248,27 @@ class HomeActivity : Activity() {
     private var tabSwitchJob: Job? = null
 
     /**
-     * 用户是不是真的在标签条上按过方向键。
+     * 最近一次在标签条上按 ←/→ 的时刻（0 = 没有）。
      *
-     * 启动那一帧，系统会把焦点自动给标签条的第一个格子（现在是"搜索"）。
-     * 那不是用户按的，拿它去切页面的话，一开机就停在搜索页上了。
-     * 只有按过 ←/→ 之后的焦点变化才算数。
+     * 用来区分"用户真的在挑标签"和"焦点被系统丢到标签条上"。
+     * 只有前者才能切页面 —— 后者会让人莫名其妙跳到别的页去。
+     *
+     * 以前这里是个布尔 `tabStripTouched`，按过一次就永远为 true。
+     * 于是后面任何原因（点开一部剧、网格清空重建、某个 View 变 GONE）
+     * 让焦点落到标签条上，都会被当成"用户在挑标签"，直接切页。
+     * 实测：在"国语剧集"里点开一部剧，网格正在加载是空的，焦点被顶到
+     * 标签条第一个格子（搜索），页面就跳去搜索页了 —— 而且只偶尔复现，
+     * 取决于网格数据和焦点哪个先到。
      */
-    private var tabStripTouched = false
+    private var tabMoveAt = 0L
+
+    /**
+     * 焦点是"我们自己摆到标签条上的"（按 ↑ 回到标签、切完标签把焦点还回去）。
+     *
+     * 和 [tabMoveAt] 一起用：这两种情况都不该被当成"用户在挑标签"去切页，
+     * 也不该被当成"焦点被丢了"再送回去。
+     */
+    private var tabFocusPlacedByUs = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -357,11 +398,13 @@ class HomeActivity : Activity() {
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            // 用户开始按方向键了，之前"我们自己摆的焦点"这件事就不作数了
+            tabFocusPlacedByUs = false
             val f = currentFocus
             if (f != null && isInside(f, rvTabs)) {
-                // 在标签条上按 ←/→ 才算"用户真的在挑标签"。
-                // 系统开机时自动落在第一个格子上的那次焦点变化不算。
-                tabStripTouched = true
+                // 在标签条上按 ←/→ 才算"用户真的在挑标签"。只认这一种来源，
+                // 焦点被系统丢到标签条上的情况不算（见 tabMoveAt）。
+                tabMoveAt = SystemClock.elapsedRealtime()
             }
             if (f != null && (isInside(f, rvContinue) || isInside(f, rvRecent))) {
                 val rv = if (isInside(f, rvContinue)) rvContinue else rvRecent
@@ -719,9 +762,39 @@ class HomeActivity : Activity() {
         SortOption("CommunityRating", "Descending", "评分"),
     )
 
-    /** 某个标签当前用的排序。tabSort 存的是下标，默认 0 = 名称升序 */
-    private fun sortOf(tabKey: String): SortOption =
-        sortOptions[(tabSort[tabKey] ?: 0).coerceIn(0, sortOptions.lastIndex)]
+    /**
+     * 媒体库标签的默认排序：**按添加日期倒序**。
+     *
+     * 以前默认"名称升序"，一进"电影"就是按拼音排的一大片，最新加进来的反而在最后 ——
+     * 家里老人只会觉得"新片怎么没有"。片库是持续往里加的，"最近添加"才是他真正想看的。
+     *
+     * 只影响媒体库标签；首页和搜索不走这里（见 gridSpec 的 parentId 判断）。
+     * 单个库可以在设置里覆盖（[Session.librarySort]）。
+     */
+    private val defaultSortIndex = 1
+
+    /** 标签 key（"lib:30"）里取出媒体库 id */
+    private fun libIdOf(tabKey: String): String? =
+        tabKey.removePrefix("lib:").takeIf { it != tabKey && it.isNotEmpty() }
+
+    /**
+     * 某个标签当前用的排序。优先级：
+     *   本次会话里手动改过的 > 设置里给这个库配的默认值 > [defaultSortIndex]
+     */
+    private fun sortOf(tabKey: String): SortOption {
+        val idx = tabSort[tabKey]
+            ?: libIdOf(tabKey)?.let { App.session.librarySort(it) }
+            ?: defaultSortIndex
+        return sortOptions[idx.coerceIn(0, sortOptions.lastIndex)]
+    }
+
+    /** 当前排序下标（打开排序面板时用来打勾） */
+    private fun sortIndexOf(tabKey: String): Int {
+        val idx = tabSort[tabKey]
+            ?: libIdOf(tabKey)?.let { App.session.librarySort(it) }
+            ?: defaultSortIndex
+        return idx.coerceIn(0, sortOptions.lastIndex)
+    }
 
     /**
      * 排序单选弹窗。
@@ -734,7 +807,7 @@ class HomeActivity : Activity() {
     private fun openSortPicker() {
         val tab = currentTab
         if (!tab.isLibrary) return
-        val checked = (tabSort[tab.key] ?: 0).coerceIn(0, sortOptions.lastIndex)
+        val checked = sortIndexOf(tab.key)
 
         var picked = -1
         val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
@@ -765,8 +838,19 @@ class HomeActivity : Activity() {
      * 三层弹窗，改两个条件要开关三次窗口，每次换窗口系统都要重摆一次焦点。
      */
 
-    private fun currentFilter(): LibraryFilter =
-        tabFilter[currentTab.key] ?: LibraryFilter()
+    /**
+     * 某个标签的筛选条件。优先级：
+     *   本次会话里手动改过的 > 设置里给这个库配的默认值 > 不筛
+     */
+    private fun filterOf(tabKey: String): LibraryFilter {
+        tabFilter[tabKey]?.let { return it }
+        libIdOf(tabKey)?.let { id ->
+            App.session.libraryFilter(id)?.let { return it }
+        }
+        return LibraryFilter.NONE
+    }
+
+    private fun currentFilter(): LibraryFilter = filterOf(currentTab.key)
 
     private fun openFilterPanel() {
         val tab = currentTab
@@ -785,8 +869,14 @@ class HomeActivity : Activity() {
             current = currentFilter(),
             genres = genres.orEmpty(),
             onApply = { next ->
-                tabFilter[tab.key] = next
-                reloadGridForSortFilter()
+                // 条件没变就别重取：面板里点两下又改回来很常见，
+                // 白白清一次缓存、重排一次列表、焦点还得再摆一遍
+                if (next != currentFilter()) {
+                    tabFilter[tab.key] = next
+                    reloadGridForSortFilter()
+                } else {
+                    focusTab(currentTabIndex)
+                }
             },
         ).show()
     }
@@ -832,7 +922,9 @@ class HomeActivity : Activity() {
     /** 标签页缓存的 key。gridSpec 和 hasCachedGrid 必须用同一份拼法 */
     private fun tabGridKey(tab: TabItem): String {
         val sort = sortOf(tab.key)
-        val filter = tabFilter[tab.key] ?: LibraryFilter()
+        // 必须和 currentFilter() 取同一个值：缓存 key 和真正发出去的筛选不一致的话，
+        // 切回来会命中一份"条件不对"的旧列表
+        val filter = filterOf(tab.key)
         return "tab:${tab.key}:${sort.by}:${sort.order}:${filter.key()}"
     }
 
@@ -851,8 +943,19 @@ class HomeActivity : Activity() {
      */
     private fun scheduleTabSync() {
         rvTabs.post {
-            // 开机自动落到第一个格子上的那次不算数
-            if (!tabStripTouched) return@post
+            val fromKey = SystemClock.elapsedRealtime() - tabMoveAt <= TAB_MOVE_WINDOW_MS
+            val placedByUs = tabFocusPlacedByUs
+            tabFocusPlacedByUs = false
+
+            if (!fromKey) {
+                // 没按 ←/→，焦点却跑到标签条上了 —— 是系统丢过来的
+                // （网格清空重建、被点的海报随首页一起 hide、窗口刚关掉……）。
+                // 不处理的话那个标签会一直高亮，看着像用户自己选了它；
+                // 更糟的是紧接着按 OK 就真跳过去了。直接送回内容区。
+                if (!placedByUs) focusContent()
+                return@post
+            }
+
             val f = currentFocus ?: return@post
             val idx = rvTabs.getChildAdapterPosition(f)
             if (idx < 0) return@post
@@ -860,6 +963,7 @@ class HomeActivity : Activity() {
                 tabSwitchJob?.cancel()
                 return@post
             }
+            Log.i(TAG, "标签切换 idx=$idx from=$currentTabIndex drill=${drillStack.size}")
             tabSwitchJob?.cancel()
             val tab = tabs.getOrNull(idx)
             // 已经取过数据的标签不用等 —— 等 700ms 是为了省掉"一路划过去"
@@ -883,6 +987,8 @@ class HomeActivity : Activity() {
         val keepTabFocus = currentFocus?.let { isInside(it, rvTabs) } == true
         currentTabIndex = index
         drillStack.clear()
+        // 换了一个标签就是另一份列表，没有"回到原来那张卡"可言
+        pendingFocusId = null
         tabAdapter.setSelected(index)
         showCurrentPage()
         if (keepTabFocus) focusTab(index)
@@ -892,10 +998,31 @@ class HomeActivity : Activity() {
         if (index !in tabs.indices) return
         // 每次把焦点摆进标签条，都先按"没按过方向键"算 ——
         // 摆进去这个动作本身不是用户在挑标签，别拿它切页面
-        tabStripTouched = false
+        tabMoveAt = 0L
+        // 但也不能让上面那条"焦点被丢了就送回去"的规则把它顶回来
+        tabFocusPlacedByUs = true
         rvTabs.post {
             rvTabs.scrollToPosition(index)
             focusTabNow(index, 4)
+        }
+    }
+
+    /**
+     * 把焦点送回内容区。
+     *
+     * 只在"焦点被系统丢到标签条上"之后调。标签条那一下高亮会让人以为
+     * 自己选了那个标签（实际最常见的是"搜索"），按 OK 还会真的跳过去。
+     */
+    private fun focusContent() {
+        when {
+            drillStack.isNotEmpty() -> rvGrid.requestFocus()
+            currentTab.key == TAB_SEARCH -> etSearch.requestFocus()
+            currentTab.key == TAB_HOME -> {
+                val rv = if (rvContinue.visibility == View.VISIBLE) rvContinue else rvRecent
+                val vh = rv.findViewHolderForAdapterPosition(0)
+                if (vh != null) vh.itemView.requestFocus() else rv.requestFocus()
+            }
+            else -> rvGrid.requestFocus()
         }
     }
 
@@ -1192,10 +1319,13 @@ class HomeActivity : Activity() {
     private fun maybeFocusGrid() {
         if (!wantGridFocus) return
         wantGridFocus = false
+        // 从下一层退回来时焦点要回到当初点开的那张卡；正常进入新一层则落在第一张
+        val target = pendingFocusId?.let { gridAdapter.indexOfId(it) }?.takeIf { it >= 0 } ?: 0
+        pendingFocusId = null
         rvGrid.post {
-            rvGrid.scrollToPosition(0)
+            rvGrid.scrollToPosition(target)
             rvGrid.post {
-                val vh = rvGrid.findViewHolderForAdapterPosition(0)
+                val vh = rvGrid.findViewHolderForAdapterPosition(target)
                 if (vh != null) vh.itemView.requestFocus() else rvGrid.requestFocus()
             }
         }
@@ -1219,11 +1349,11 @@ class HomeActivity : Activity() {
     private fun openItem(item: BaseItem) {
         when {
             item.type.equals("Series", true) -> pushDrill(
-                Drill(item.id, item.name, "Episode", true, "ParentIndexNumber,IndexNumber"),
+                Drill(item.id, item.name, "Episode", true, "ParentIndexNumber,IndexNumber", item.id),
             )
 
             isContainer(item) -> pushDrill(
-                Drill(item.id, item.name, "", false, "SortName"),
+                Drill(item.id, item.name, "", false, "SortName", item.id),
             )
 
             else -> {
@@ -1242,14 +1372,25 @@ class HomeActivity : Activity() {
     private fun pushDrill(drill: Drill) {
         drillStack.add(drill)
         wantGridFocus = true
+        // 新的一层，焦点落第一张
+        pendingFocusId = null
         showCurrentPage()
+        // 网格第一页还没回来时里面是空的，而首页（被点的海报就在里面）
+        // 这时候刚被 hide 掉 —— 系统会把焦点顶到别处去，最常见就是
+        // 标签条的第一个格子（搜索）。先把焦点按在网格自己身上
+        // （rvGrid 在 XML 里设了 focusable），等数据到了 maybeFocusGrid
+        // 再落到第一张卡上。
+        rvGrid.requestFocus()
     }
 
     private fun popDrill(): Boolean {
         if (drillStack.isEmpty()) return false
-        drillStack.removeAt(drillStack.size - 1)
+        val leaving = drillStack.removeAt(drillStack.size - 1)
         wantGridFocus = true
+        // 退回去之后焦点要回到当初点开它的那张卡，不是列表第一张
+        pendingFocusId = leaving.anchorId.takeIf { it.isNotEmpty() }
         showCurrentPage()
+        rvGrid.requestFocus()
         return true
     }
 
@@ -1538,6 +1679,7 @@ class HomeActivity : Activity() {
         val labels = arrayOf(
             "字幕：${App.session.subtitleModeLabel}",
             tabLabel,
+            "媒体库默认排序 / 筛选",
             "高级设置",
             "重新登录",
         )
@@ -1554,9 +1696,11 @@ class HomeActivity : Activity() {
 
                     1 -> openTabVisibility()
 
-                    2 -> openAdvancedSettings()
+                    2 -> openLibraryDefaults()
 
-                    3 -> {
+                    3 -> openAdvancedSettings()
+
+                    4 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1706,9 +1850,152 @@ class HomeActivity : Activity() {
             .show()
     }
 
+    // ------------------------------------------------------------ 媒体库默认值
+
+    /**
+     * 给每个媒体库配"默认排序 / 默认筛选"，配一次长期生效。
+     *
+     * 这是给"家里老人用"准备的一次性设置：把"电影"固定成"国产 + 按添加日期"，
+     * 他每次进标签看到的就是能看的、新加的，不用在一堆外国片里翻。
+     */
+    private fun openLibraryDefaults() {
+        val libs = App.repo.cachedLibraries().orEmpty()
+            .filterNot { App.session.isLibraryHidden(it.id) }
+        if (libs.isEmpty()) {
+            toast("还没读到媒体库，等一下再试")
+            return
+        }
+        val labels = libs.map { l ->
+            val sort = sortOptions[librarySortIndex(l.id)].label
+            "${l.name}：$sort · ${describeFilter(App.session.libraryFilter(l.id))}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("媒体库默认排序 / 筛选")
+            .setItems(labels) { d, which ->
+                d.dismiss()
+                openLibraryDefaultEditor(libs[which])
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun librarySortIndex(libId: String): Int =
+        (App.session.librarySort(libId) ?: defaultSortIndex)
+            .coerceIn(0, sortOptions.lastIndex)
+
+    private fun describeFilter(f: LibraryFilter?): String {
+        if (f == null || !f.active) return "不限"
+        val parts = ArrayList<String>()
+        if (f.genres.isNotEmpty()) parts.add(f.genres.sorted().joinToString("+"))
+        if (f.languages.isNotEmpty()) parts.add(f.languages.sorted().joinToString("+"))
+        when (f.played) {
+            "IsUnplayed" -> parts.add("没看过")
+            "IsPlayed" -> parts.add("看过的")
+        }
+        if (f.recentMonths > 0) parts.add("最近 ${f.recentMonths} 个月")
+        if (f.year > 0) parts.add("${f.year} 年")
+        if (f.beforeYear > 0) parts.add("${f.beforeYear} 年以前")
+        return parts.joinToString(" · ")
+    }
+
+    private fun openLibraryDefaultEditor(lib: BaseItem) {
+        val sortIdx = librarySortIndex(lib.id)
+        val filter = App.session.libraryFilter(lib.id)
+        val labels = arrayOf(
+            "默认排序：${sortOptions[sortIdx].label}",
+            "默认筛选：${describeFilter(filter)}",
+            "清除这个库的默认值",
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(lib.name)
+            .setItems(labels) { d, which ->
+                d.dismiss()
+                when (which) {
+                    0 -> pickLibrarySort(lib)
+                    1 -> editLibraryFilter(lib)
+                    2 -> {
+                        App.session.clearLibraryPrefs(lib.id)
+                        applyLibraryDefaults(lib.id)
+                        toast("${lib.name}：已恢复默认")
+                    }
+                }
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun pickLibrarySort(lib: BaseItem) {
+        val checked = librarySortIndex(lib.id)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("${lib.name} 默认排序")
+            .setSingleChoiceItems(sortOptions.map { it.label }.toTypedArray(), checked) { d, which ->
+                App.session.setLibrarySort(lib.id, which)
+                d.dismiss()
+                applyLibraryDefaults(lib.id)
+                toast("默认排序：${sortOptions[which].label}")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun editLibraryFilter(lib: BaseItem) {
+        val cached = genreCache[lib.id]
+        if (cached != null) {
+            showLibraryFilterDialog(lib, cached)
+            return
+        }
+        // 类型表没取过：先取再开面板。设置里没有网格页那套"先开再补"的兜底，
+        // 索性等一下，读一次之后就一直有缓存了
+        toast("正在读取类型…")
+        scope.launch {
+            val g = try {
+                withContext(Dispatchers.IO) { App.repo.genres(lib.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            genreCache[lib.id] = g
+            showLibraryFilterDialog(lib, g)
+        }
+    }
+
+    private fun showLibraryFilterDialog(lib: BaseItem, genres: List<String>) {
+        FilterDialog(
+            context = this,
+            current = App.session.libraryFilter(lib.id) ?: LibraryFilter.NONE,
+            genres = genres,
+            onApply = { next ->
+                App.session.setLibraryFilter(lib.id, next)
+                applyLibraryDefaults(lib.id)
+                toast("${lib.name} 默认筛选：${describeFilter(next)}")
+            },
+        ).show()
+    }
+
+    /**
+     * 改完某个库的默认值之后，让新值立刻生效。
+     *
+     * 必须先清掉"本次会话里手动改过的"覆盖 —— 覆盖的优先级比默认值高，
+     * 不清的话设置里改完回去一看没变，会以为设置没保存。
+     * 缓存 key 里含排序和筛选，所以这个库的分页缓存也一起作废。
+     */
+    private fun applyLibraryDefaults(libId: String) {
+        val key = "lib:$libId"
+        tabSort.remove(key)
+        tabFilter.remove(key)
+        pages.keys.filter { it.startsWith("tab:$key:") }
+            .forEach { k -> pages.remove(k)?.job?.cancel() }
+        if (currentTab.key == key) {
+            gridKey = null
+            showCurrentPage()
+            focusTab(currentTabIndex)
+        }
+    }
+
     /** 改了"显示全部"或设备 id：缓存全部作废，媒体库也重新拉一次 */
-    private fun refreshAll() {
-        // 旧请求必须真的取消：只 clear() 的话，同 key 的新 PageState 建好后，
+    private fun refreshAll() {        // 旧请求必须真的取消：只 clear() 的话，同 key 的新 PageState 建好后，
         // 旧协程回来一看 key 又对上了，会把按旧设置取到的列表 submit 进来
         pages.values.forEach { it.job?.cancel() }
         pages.clear()

@@ -53,7 +53,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:text="← → 换一项    OK 选中    返回 完成"
+        android:text="← → 换一项    OK 选中（类型/语言可多选）    返回 完成"
         android:textColor="@color/text_dim"
         android:textSize="15sp" />
 

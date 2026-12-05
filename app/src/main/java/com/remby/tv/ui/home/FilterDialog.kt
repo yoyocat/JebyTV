@@ -26,23 +26,38 @@ import java.util.Calendar
  * 维度名那一排不能聚焦（见 layout 注释），焦点永远只在下面的取值列表里，
  * 所以 ← → 的含义没有歧义：换维度。
  *
- * OK = 选中并关掉（跟排序面板一致，用户按完就知道"改完了"）；
- * 返回 = 什么都不改，直接关。
+ * ## 为什么改成"点一下不关窗"
+ *
+ * 以前点一个值就直接应用并关窗，所以每个维度只能选一个 —— 想同时看"动作"和"喜剧"
+ * 就得来回开两次窗口，第二次还会把第一次的选择覆盖掉。
+ *
+ * 现在 OK 只是改草稿（[draft]），窗口留着，可以接着改别的维度；
+ * **按返回才应用并关闭**。草稿一进来就等于当前条件，所以没改动时按返回什么都不会变，
+ * 不会出现"我只是打开看一眼，结果筛选变了"。
  */
 class FilterDialog(
     context: Context,
     private val current: LibraryFilter,
-    genres: List<String>,
+    private val genres: List<String>,
     private val onApply: (LibraryFilter) -> Unit,
 ) : Dialog(context) {
 
-    /** 一个维度：名字 + 每个取值对应的完整筛选条件 */
-    private class Section(val name: String, val options: List<Pair<String, LibraryFilter>>)
+    /** 一个维度。multi=true 时取值之间是"或"，可以同时选好几个 */
+    private class Section(val name: String, val multi: Boolean, val options: List<Option>)
 
-    private val sections: List<Section> = buildSections(current, genres)
+    /** 一个取值：[next] 是"选中它之后的条件"，[checked] 是当前选没选 */
+    private class Option(val label: String, val checked: Boolean, val next: LibraryFilter)
+
+    /** 编辑中的条件。点取值只改它，按返回才真正应用 */
+    private var draft: LibraryFilter = current
+
+    private var sections: List<Section> = buildSections(draft, genres)
     private var sectionIdx = 0
 
-    /** 点了哪一项。真正应用要等窗口关掉之后，见 setOnDismissListener */
+    /** 当前维度里焦点停在第几行。重新渲染（点了一下之后）要保持住 */
+    private var valueIdx = 0
+
+    /** 按返回时才赋值；为 null 表示用户直接关掉、什么都没改 */
     private var picked: LibraryFilter? = null
 
     private lateinit var tvTitle: TextView
@@ -72,6 +87,7 @@ class FilterDialog(
         // 打开时停在"第一个还没用默认值"的维度上：用户按 ↑ 进筛选，多半是想改点东西，
         // 一进来就落在"观看状态：全部"上等于让他多按一下
         sectionIdx = sections.indexOfFirst { !isDefault(it) }.takeIf { it >= 0 } ?: 0
+        valueIdx = currentValueIndex(sections[sectionIdx])
         render()
 
         // 应用条件必须等窗口真的没了再干。
@@ -81,13 +97,24 @@ class FilterDialog(
         setOnDismissListener { picked?.let(onApply) }
     }
 
-    private fun isDefault(s: Section): Boolean = s.options.firstOrNull()?.second == current
+    /**
+     * 这一维是不是还停在"不限"上。
+     *
+     * 每个维度第一项都是"全部"，它选中就等于这一维没筛 —— 单选多选都适用。
+     */
+    private fun isDefault(s: Section): Boolean = s.options.firstOrNull()?.checked == true
+
+    /** 按返回 = 应用并关闭。草稿等于原条件时等于没改（picked 仍是原值，onApply 里会短路） */
+    override fun onBackPressed() {
+        picked = draft
+        dismiss()
+    }
 
     // ------------------------------------------------------------ 渲染
 
-    private fun render() {
+    private fun render(keepFocus: Boolean = false) {
         renderTabs()
-        renderValues()
+        renderValues(keepFocus)
     }
 
     private fun renderTabs() {
@@ -99,42 +126,46 @@ class FilterDialog(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 ).apply { rightMargin = dp(8) }
-                text = s.name
+                text = if (s.multi) s.name + "·多选" else s.name
                 isSelected = i == sectionIdx
             }
             rowTabs.addView(tv)
         }
     }
 
-    private fun renderValues() {
+    private fun renderValues(keepFocus: Boolean) {
         val s = sections[sectionIdx]
-        val curLabel = currentValueLabel(s)
-        tvTitle.text = "筛选 · " + s.name + "：" + curLabel
+        tvTitle.text = "筛选 · " + s.name + "：" + valueSummary(s)
 
         listValues.removeAllViews()
         val rows = ArrayList<TextView>(s.options.size)
-        s.options.forEachIndexed { i, (label, _) ->
-            val active = label == curLabel
+        s.options.forEachIndexed { i, opt ->
             // 字色交给 filter_value_text：聚焦时是黄底，字必须转黑，代码里写死颜色会看不见
             val tv = TextView(context, null, 0, R.style.FilterValue).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(48),
                 ).apply { bottomMargin = dp(4) }
-                text = if (active) "● $label" else "  $label"
-                isActivated = active
+                text = if (s.multi) {
+                    (if (opt.checked) "● " else "○ ") + opt.label
+                } else {
+                    (if (opt.checked) "● " else "  ") + opt.label
+                }
+                isActivated = opt.checked
                 setOnClickListener {
-                    picked = s.options[i].second
-                    dismiss()
+                    draft = opt.next
+                    sections = buildSections(draft, genres)
+                    // 点完不关窗：留着接着选别的维度/别的取值。焦点停在原地，
+                    // 不然每点一次就跳回顶部，多选就没法用了
+                    valueIdx = i
+                    render(keepFocus = true)
                 }
             }
             rows.add(tv)
             listValues.addView(tv)
         }
 
-        // 焦点落到"当前值"那一行，不是第一行 —— 一进来就能看见自己现在选的是什么，
-        // 上下按两下就能改，不用先找一遍
-        val focusIdx = s.options.indexOfFirst { it.first == curLabel }.coerceAtLeast(0)
-        rows.getOrNull(focusIdx)?.let { v ->
+        val focusIdx = if (keepFocus) valueIdx else currentValueIndex(s)
+        rows.getOrNull(focusIdx.coerceIn(0, rows.lastIndex.coerceAtLeast(0)))?.let { v ->
             v.post {
                 v.requestFocus()
                 // 取值多的时候（类型 20 多个）焦点可能落在屏幕外，滚一下
@@ -143,9 +174,21 @@ class FilterDialog(
         }
     }
 
-    /** 这一维当前选的是哪一项（拿进来时的条件去反查文案） */
-    private fun currentValueLabel(s: Section): String =
-        s.options.firstOrNull { it.second == current }?.first ?: s.options.first().first
+    /** 这一维现在选中了哪些（标题栏用） */
+    private fun valueSummary(s: Section): String {
+        val checked = s.options.filter { it.checked }
+        return when {
+            checked.isEmpty() -> "全部"
+            checked.size <= 3 -> checked.joinToString(" + ") { it.label }
+            else -> checked.take(2).joinToString(" + ") { it.label } + " 等 ${checked.size} 项"
+        }
+    }
+
+    /** 焦点默认落在"当前值"那一行，不是第一行 —— 一进来就能看见自己现在选的是什么 */
+    private fun currentValueIndex(s: Section): Int {
+        val i = s.options.indexOfFirst { it.checked }
+        return if (i >= 0) i else 0
+    }
 
     // ------------------------------------------------------------ 按键
 
@@ -171,6 +214,7 @@ class FilterDialog(
         val next = (sectionIdx + delta).mod(sections.size)
         if (next == sectionIdx) return
         sectionIdx = next
+        valueIdx = currentValueIndex(sections[sectionIdx])
         render()
     }
 
@@ -203,30 +247,43 @@ class FilterDialog(
             val now = Calendar.getInstance().get(Calendar.YEAR)
 
             val played = Section(
-                "观看",
-                PLAYED.map { (v, label) -> label to f.copy(played = v) },
+                "观看", multi = false,
+                PLAYED.map { (v, label) -> Option(label, f.played == v, f.copy(played = v)) },
             )
 
-            val genreOpts = ArrayList<Pair<String, LibraryFilter>>(genres.size + 1)
-            genreOpts.add("全部" to f.copy(genre = ""))
-            genres.forEach { g -> genreOpts.add(g to f.copy(genre = g)) }
-            val genre = Section("类型", genreOpts)
+            val genreOpts = ArrayList<Option>(genres.size + 1)
+            genreOpts.add(Option("全部", f.genres.isEmpty(), f.copy(genres = emptySet())))
+            genres.forEach { g ->
+                val has = g in f.genres
+                genreOpts.add(
+                    Option(g, has, f.copy(genres = if (has) f.genres - g else f.genres + g)),
+                )
+            }
+            val genre = Section("类型", multi = true, genreOpts)
 
             val yearOpts = listOf(
-                "全部" to f.copy(year = 0, beforeYear = 0, recentMonths = 0),
-                "最近 12 个月" to f.copy(year = 0, beforeYear = 0, recentMonths = 12),
-                "$now 年" to f.copy(year = now, beforeYear = 0, recentMonths = 0),
-                "${now - 1} 年" to f.copy(year = now - 1, beforeYear = 0, recentMonths = 0),
-                "${now - 2} 年" to f.copy(year = now - 2, beforeYear = 0, recentMonths = 0),
-                "${now - 5} 年以后" to f.copy(year = now - 5, beforeYear = 0, recentMonths = 0),
-                "${now - 10} 年以前" to f.copy(year = 0, beforeYear = now - 10, recentMonths = 0),
+                Triple("全部", f.year == 0 && f.beforeYear == 0 && f.recentMonths == 0, f.copy(year = 0, beforeYear = 0, recentMonths = 0)),
+                Triple("最近 12 个月", f.recentMonths == 12, f.copy(year = 0, beforeYear = 0, recentMonths = 12)),
+                Triple("$now 年", f.year == now, f.copy(year = now, beforeYear = 0, recentMonths = 0)),
+                Triple("${now - 1} 年", f.year == now - 1, f.copy(year = now - 1, beforeYear = 0, recentMonths = 0)),
+                Triple("${now - 2} 年", f.year == now - 2, f.copy(year = now - 2, beforeYear = 0, recentMonths = 0)),
+                Triple("${now - 5} 年以后", f.year == now - 5, f.copy(year = now - 5, beforeYear = 0, recentMonths = 0)),
+                Triple("${now - 10} 年以前", f.beforeYear == now - 10, f.copy(year = 0, beforeYear = now - 10, recentMonths = 0)),
             )
-            val year = Section("年份", yearOpts)
+            val year = Section("年份", multi = false, yearOpts.map { Option(it.first, it.second, it.third) })
 
-            val lang = Section(
-                "语言",
-                LANGS.map { (v, label) -> label to f.copy(language = v) },
-            )
+            val langOpts = ArrayList<Option>(LANGS.size)
+            LANGS.forEach { (v, label) ->
+                if (v.isEmpty()) {
+                    langOpts.add(Option(label, f.languages.isEmpty(), f.copy(languages = emptySet())))
+                } else {
+                    val has = v in f.languages
+                    langOpts.add(
+                        Option(label, has, f.copy(languages = if (has) f.languages - v else f.languages + v)),
+                    )
+                }
+            }
+            val lang = Section("语言", multi = true, langOpts)
 
             return listOf(played, genre, year, lang)
         }
