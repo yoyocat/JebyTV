@@ -103,8 +103,13 @@ class HomeActivity : Activity() {
         private const val MAX_PAGES = 14
     }
 
-    /** 低密度 4K 会自动增加列数；COMPACT 预设下恒为 7 */
-    private val gridSpan: Int get() = displayProfile().gridSpan
+    /**
+     * 低密度 4K 会自动增加列数；COMPACT 预设下恒为 7。
+     *
+     * lazy 而不是 get()：方向键每按一次都会读它，而每次求值要走
+     * SharedPreferences + DisplayProfile 解析。档位只有 recreate() 才会变。
+     */
+    private val gridSpan: Int by lazy { displayProfile().gridSpan }
 
     /** 一个分页列表的全部状态。切走再切回来直接复用，不用重头请求 */
     private class PageState {
@@ -465,15 +470,22 @@ class HomeActivity : Activity() {
         allowScaledOverflow(rvRecent)
     }
 
-    /** 卡片放大后要留溢出余量；低密度大屏上余量也要跟着放大 */
+    /**
+     * 卡片放大后要留溢出余量；低密度大屏上余量也要跟着放大。
+     *
+     * 用每个列表**自己的** XML padding 乘以缩放系数，而不是套一套写死的值：
+     * 四个列表的上下留白本来就不一样（8dp / 6dp），统一覆盖会在 1080p 上
+     * 把它们各改掉 2dp —— 那就不是"现有电视一个像素都不变"了。
+     */
     private fun allowScaledOverflow(rv: RecyclerView) {
         rv.allowOverflow()
         val s = displayProfile().scale
+        if (s == 1f) return
         rv.setPadding(
-            dp((10 * s).toInt()),
-            dp((8 * s).toInt()),
-            dp((10 * s).toInt()),
-            dp((6 * s).toInt()),
+            (rv.paddingLeft * s).toInt(),
+            (rv.paddingTop * s).toInt(),
+            (rv.paddingRight * s).toInt(),
+            (rv.paddingBottom * s).toInt(),
         )
     }
 
@@ -1577,12 +1589,33 @@ class HomeActivity : Activity() {
     }
 
     private fun showDiagnostics() {
+        val text = diagnosticsText()
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("运行信息")
+            .setMessage(text)
+            .setNeutralButton("导出") { _, _ -> exportDiagnostics(text) }
+            .setPositiveButton("关闭", null)
+            .show()
+    }
+
+    /** 导出成文件：电视上没法"分享"，落本地 + 显示路径最实在 */
+    private fun exportDiagnostics(text: String) {
+        val file = Diagnostics.export(this, text)
+        if (file == null) {
+            toast("导出失败")
+        } else {
+            toast("已导出：${file.absolutePath}")
+        }
+    }
+
+    private fun diagnosticsText(): String {
         val caps = App.capabilities
         val profile = App.runtimeProfile
         val display = displayProfile()
         val dm = resources.displayMetrics
         val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "未探测"
-        val text = buildString {
+        val server = runCatching { App.repo.server.profile }.getOrNull()
+        return buildString {
             append("运行时档位：").append(profile.name).append('\n')
             append("屏幕：").append(dm.widthPixels).append('x').append(dm.heightPixels)
                 .append(" @").append(String.format(java.util.Locale.US, "%.2f", dm.density)).append('\n')
@@ -1592,6 +1625,11 @@ class HomeActivity : Activity() {
             append("低密度大屏：").append(display.lowDensityLarge).append('\n')
             append("选源：").append(App.sourcePreset.label).append('\n')
             append("海报：").append(App.posterPreset.label).append('\n')
+            if (server != null) {
+                append("服务端：").append(server.kind.name)
+                    .append("（图片需要 tag=").append(server.imageTagRequired)
+                    .append("，直链=").append(server.directStreamUrl.name).append("）\n")
+            }
             append("Android API：").append(caps.apiLevel).append('\n')
             append("64 位：").append(caps.is64Bit).append('\n')
             append("堆内存：").append(caps.memoryClassMb).append(" MB\n")
@@ -1600,11 +1638,6 @@ class HomeActivity : Activity() {
             append("链路探测：").append(link).append(" Mbps\n\n")
             append(Diagnostics.dump())
         }
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("运行信息")
-            .setMessage(text)
-            .setPositiveButton("关闭", null)
-            .show()
     }
 
     /**

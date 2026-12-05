@@ -25,11 +25,22 @@ object CodecLabel {
             size > 400
     }
 
-    fun badge(item: BaseItem, policy: SourcePolicy = SourcePolicy.BALANCED): String? {
+    /**
+     * 角标。
+     *
+     * [linkMbps] 必须和 [SourcePicker.pick] 在详情页用的是同一个值，
+     * 否则会出现「角标写 4K、实际播的是 1080p」。链路读数变化时
+     * 由 `App.setLinkMbps()` 负责清缓存。
+     */
+    fun badge(
+        item: BaseItem,
+        policy: SourcePolicy = SourcePolicy.BALANCED,
+        linkMbps: Double? = null,
+    ): String? {
         val id = item.id
-        if (id.isEmpty()) return compute(item, policy)
+        if (id.isEmpty()) return compute(item, policy, linkMbps)
         cache[id]?.let { return it.ifEmpty { null } }
-        val v = compute(item, policy)
+        val v = compute(item, policy, linkMbps)
         cache[id] = v ?: ""
         return v
     }
@@ -38,10 +49,11 @@ object CodecLabel {
         cache.clear()
     }
 
-    private fun compute(item: BaseItem, policy: SourcePolicy): String? {
+    private fun compute(item: BaseItem, policy: SourcePolicy, linkMbps: Double?): String? {
         val src = SourcePicker.pick(
             sources = item.mediaSources,
             runtimeTicks = item.runTimeTicks ?: 0L,
+            linkMbps = linkMbps,
             policy = policy,
         ) ?: return null
         val v = src.videoStream ?: return null
@@ -59,11 +71,12 @@ object CodecLabel {
         item: BaseItem,
         durationMs: Long,
         policy: SourcePolicy = SourcePolicy.BALANCED,
+        linkMbps: Double? = null,
     ): String {
         val parts = ArrayList<String>(4)
         item.productionYear?.takeIf { it > 1900 }?.let { parts.add("$it") }
         if (durationMs > 0) parts.add(minutesLabel(durationMs))
-        badge(item, policy)?.let { parts.add(it) }
+        badge(item, policy, linkMbps)?.let { parts.add(it) }
         return parts.joinToString(" · ")
     }
 

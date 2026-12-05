@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
@@ -45,6 +46,9 @@ class Media3Engine(
     private val exoPlayer: ExoPlayer = build(context, config)
 
     override val player: Player get() = exoPlayer
+
+    override val selectedAudioFormat: Format?
+        get() = runCatching { exoPlayer.audioFormat }.getOrNull()
 
     override fun prepare(mediaItem: MediaItem, startPositionMs: Long) {
         val uri = mediaItem.localConfiguration?.uri?.toString()?.substringBefore('?')

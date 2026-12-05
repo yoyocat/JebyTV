@@ -1,6 +1,7 @@
 package com.remby.tv.player
 
 import android.util.Log
+import java.io.File
 import java.util.ArrayDeque
 
 /**
@@ -57,4 +58,24 @@ object Diagnostics {
 
     @Synchronized
     fun clear() = entries.clear()
+
+    /**
+     * 把整份诊断文本写进应用私有目录，返回文件；失败返回 null。
+     *
+     * 电视上没有"分享"这个概念，所以落成本地文件 + 把路径显示给用户，
+     * 他能用文件管理器拷到 U 盘，或者直接用 adb pull 出来。
+     *
+     * ★ 只写调用方给的文本（分类、位置、档位），不含 token / 设备 ID / 服务器地址。
+     */
+    fun export(context: android.content.Context, text: String): File? = runCatching {
+        // 优先写到外部私有目录：电视上用户能拿文件管理器拷到 U 盘，
+        // 没有外部存储时退回内部目录（还能 adb pull）
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        val dir = File(base, "diagnostics")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, "diagnostics-${System.currentTimeMillis()}.txt")
+        file.writeText(text)
+        Log.i(TAG, "diagnostics exported to ${file.absolutePath}")
+        file
+    }.getOrNull()
 }

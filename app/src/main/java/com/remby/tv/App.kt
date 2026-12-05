@@ -6,12 +6,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
 import com.remby.tv.api.Net
 import com.remby.tv.capability.DeviceCapabilities
 import com.remby.tv.capability.RuntimeProfile
+import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.Repo
 import com.remby.tv.data.Session
 import com.remby.tv.settings.LayoutPreset
@@ -50,9 +52,38 @@ class App : Application(), ImageLoaderFactory {
         lateinit var runtimeProfile: RuntimeProfile
             private set
 
-        /** 最近一次链路探测结果，供选源与缓冲策略共用 */
+        /**
+         * 最近一次链路探测结果，供选源与缓冲策略共用。
+         *
+         * 有有效期：换服务器、换网络之后旧读数没有意义，过期就当没探测过，
+         * 退回预设里的固定码率上限。
+         */
+        private const val LINK_TTL_MS = 10 * 60_000L
+
         @Volatile
-        var linkMbps: Double? = null
+        private var linkValue: Double? = null
+
+        @Volatile
+        private var linkAtMs: Long = 0L
+
+        val linkMbps: Double?
+            get() = linkValue?.takeIf {
+                SystemClock.elapsedRealtime() - linkAtMs < LINK_TTL_MS
+            }
+
+        fun setLinkMbps(value: Double) {
+            linkValue = value
+            linkAtMs = SystemClock.elapsedRealtime()
+            // 角标是按旧链路算出来的，清掉让它按新读数重算
+            CodecLabel.clear()
+        }
+
+        /** 换服务器 / 换设备 id / 退出登录时调用：旧链路的读数对新服务器不成立 */
+        fun clearLink() {
+            linkValue = null
+            linkAtMs = 0L
+            CodecLabel.clear()
+        }
 
         val layoutPreset: LayoutPreset get() = LayoutPreset.from(session.layoutPreset)
         val sourcePreset: SourcePreset get() = SourcePreset.from(session.sourcePreset)

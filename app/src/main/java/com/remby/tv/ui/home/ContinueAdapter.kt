@@ -105,7 +105,7 @@ class ContinueAdapter(
 
             tvName.text = item.displayName
 
-            val badge = CodecLabel.badge(item, App.sourcePreset.policy)
+            val badge = CodecLabel.badge(item, App.sourcePreset.policy, App.linkMbps)
             if (badge != null) {
                 tvBadge.text = badge
                 tvBadge.show()

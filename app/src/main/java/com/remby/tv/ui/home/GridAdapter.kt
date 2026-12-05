@@ -105,7 +105,7 @@ class GridAdapter(
 
             tvName.text = title
 
-            val badge = CodecLabel.badge(item, App.sourcePreset.policy)
+            val badge = CodecLabel.badge(item, App.sourcePreset.policy, App.linkMbps)
             if (badge != null) {
                 tvBadge.text = badge
                 tvBadge.show()

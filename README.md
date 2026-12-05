@@ -125,8 +125,10 @@ gradle assembleDebug
 
 # 安装到电视（把地址换成你的电视）
 adb connect <电视IP>:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
+
+> APK 按 ABI 拆成两个：`app-arm64-v8a-debug.apk` 与 `app-armeabi-v7a-debug.apk`，装错会提示 `INSTALL_FAILED_NO_MATCHING_ABIS`。
 
 也可以用 Android Studio 直接打开工程根目录。本工作区附带一套未提交到版本库的本地工具链；在 PowerShell 中先执行：
 
@@ -137,13 +139,15 @@ gradle assembleDebug
 
 > 注意：`gradle.properties` 中的 `android.builder.sdkDownload=false` 和 `buildToolsVersion = "36.0.0"` 是实测踩坑后的必要配置，不要删。
 
+**关于服务器地址**：公开版不预填任何服务器，`DEFAULT_SERVER` 为空，由用户扫码或手输。如果是自家部署、想省掉这一步，改 `app/build.gradle.kts` 里的 `buildConfigField("String", "DEFAULT_SERVER", ...)` 即可，只此一处，不要在 Kotlin 代码里写死地址。
+
 ---
 
 ## 首次使用
 
 1. 在电视上安装 APK 并打开。
 2. 填写服务器地址、用户名、密码；或者用手机扫屏幕上的二维码填写（手机和电视需在同一局域网）。
-3. 如果服务端启用了设备白名单，把设置里显示的 **设备 ID** 发给服务器管理员授权；未授权时接口会返回 `403 invalid device identity`。
+3. 如果服务端启用了设备白名单，把屏幕上显示的 **设备 ID** 发给服务器管理员授权；未授权时接口会返回 `403 invalid device identity`。设备 ID 每台机器独立生成（16 位十六进制），首次登录失败时会直接显示在提示里。
 4. 设置里可切换「显示全部影片」、字幕策略、顶部标签和 DeviceId。默认会隐藏“可能播不了”的条目。
 
 ---

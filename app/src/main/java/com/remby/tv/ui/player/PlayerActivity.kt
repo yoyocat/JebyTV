@@ -24,7 +24,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.remby.tv.App
 import com.remby.tv.R
@@ -110,6 +109,9 @@ class PlayerActivity : Activity() {
 
         private const val HINT_MS = 900L
         private const val WATCHDOG_MS = 30_000L
+
+        /** 看门狗最多等几轮（每轮 30s）就明确失败，避免无限转圈 */
+        private const val MAX_WATCHDOG_ROUNDS = 3
 
         /**
          * 进度条刻度的上限，必须和 layout 里的 android:max 一致。
@@ -206,8 +208,14 @@ class PlayerActivity : Activity() {
      */
     private var renderedThisSource = false
 
+    /** 本轮起播看门狗已经跳了几次，用于给它一个终点 */
+    private var watchdogRounds = 0
+
     /** prepare 的协程。singleTask 复用时要取消上一次，见 prepare() */
     private var prepareJob: Job? = null
+
+    /** 链路探测的协程。与 prepare 解耦，起播后才跑 */
+    private var linkJob: Job? = null
 
     private var trackInfoApplied = false
     private var controlsVisible = false
@@ -346,6 +354,7 @@ class PlayerActivity : Activity() {
         ui.removeCallbacksAndMessages(null)
         reportStopped()
         releasePlayer()
+        linkJob?.cancel()
         scope.cancel()
         super.onDestroy()
     }
@@ -366,7 +375,12 @@ class PlayerActivity : Activity() {
                     return@launch
                 }
                 val info = withContext(Dispatchers.IO) {
-                    App.repo.server.playbackInfo(itemId, uid, startMs.msToTicks(), 20_000_000)
+                    App.repo.server.playbackInfo(
+                        itemId = itemId,
+                        userId = uid,
+                        startTicks = startMs.msToTicks(),
+                        maxBitrate = maxStreamingBitrate(),
+                    )
                 }
                 playSessionId = info.playSessionId
                 val list = info.mediaSources.orEmpty()
@@ -380,20 +394,56 @@ class PlayerActivity : Activity() {
                     ?.let { id -> list.indexOfFirst { it.id == id } }
                     ?.takeIf { it >= 0 } ?: 0
                 softLevel = 0
-                runCatching {
-                    val probeSrc = list[sourceIndex]
-                    val result = withContext(Dispatchers.IO) {
-                        LinkProbe.probe(sourceUrl(probeSrc), App.session.token)
-                    }
-                    if (result.usable) App.linkMbps = result.throughputMbps
-                }
                 attempts = PlaybackPolicy.plan(list.size, sourceIndex)
                 attemptIndex = 0
+                // ★ 链路探测与起播并行，绝不挡在 startSource() 前面：
+                //   它是优化项（缓冲档位、下一次换源），最多能拖 8 秒才出画面。
+                probeLink(list.getOrNull(sourceIndex))
                 startSource()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 showError(friendly(e))
+            }
+        }
+    }
+
+    /**
+     * 向服务端要流时声明的码率上限。
+     *
+     * 「流畅优先」预设本来就有 8Mbps 的硬上限，这里必须跟着走，
+     * 否则服务端照样会把 20Mbps 的片源丢过来，预设等于没设。
+     */
+    private fun maxStreamingBitrate(): Int {
+        val cap = App.sourcePreset.policy.maxCapMbps
+        return if (cap.isFinite()) (cap * 1_000_000.0).toInt() else 20_000_000
+    }
+
+    /**
+     * 起播之后再探测链路。
+     *
+     * 结果写进 App.linkMbps，供**下一次** buildEngine / 换源使用；
+     * 探测失败或超时都只是保持旧值，不影响正在播的这条。
+     *
+     * 注意不能塞进 prepareJob：那条协程会被 onNewIntent 取消，
+     * 而 runCatching 会连 CancellationException 一起吞掉，
+     * 于是旧任务继续往下走、用新的 itemId 起一次播放器。
+     */
+    private fun probeLink(src: MediaSource?) {
+        if (src == null) return
+        linkJob?.cancel()
+        linkJob = scope.launch {
+            try {
+                val url = sourceUrl(src)
+                if (url.isEmpty()) return@launch
+                val result = withContext(Dispatchers.IO) {
+                    LinkProbe.probe(url, App.session.token)
+                }
+                if (result.usable) App.setLinkMbps(result.throughputMbps)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // 探测只是优化项，失败就算了
             }
         }
     }
@@ -511,16 +561,19 @@ class PlayerActivity : Activity() {
         return newEngine
     }
 
-    /** 服务端直链优先，拿不到时按服务端适配器约定构造 */
+    /**
+     * 这条源最终要播的地址。
+     *
+     * 「服务端给了直链就用、没给就自己拼」这件事已经下沉到 adapter（A5），
+     * Activity 只负责把 itemId / 会话 / token 递过去。
+     */
     private fun sourceUrl(src: MediaSource): String =
-        src.directStreamUrl?.takeIf { it.isNotEmpty() }
-            ?: App.repo.server.streamUrl(
-                itemId = itemId,
-                mediaSourceId = src.id.ifEmpty { itemId },
-                container = src.container,
-                playSessionId = playSessionId,
-                token = App.session.token,
-            )
+        App.repo.server.sourceUrl(
+            src = src,
+            itemId = itemId,
+            playSessionId = playSessionId,
+            token = App.session.token,
+        )
 
     private fun buildMediaItem(src: MediaSource, url: String): MediaItem {
         val builder = MediaItem.Builder().setUri(App.repo.server.absolute(url))
@@ -571,15 +624,16 @@ class PlayerActivity : Activity() {
     }
 
     private fun onTracksReady() {
-        val p = engine?.player as? ExoPlayer ?: return
+        val p = engine?.player ?: return
+        val currentAudio = engine?.selectedAudioFormat
 
         // 详情页让用户改过音轨就按他的来，否则走自动（自动那套更懂
         // 硬解/软解两份轨道该挑哪一份）
         val audioCn = if (wantAudio >= 0) {
             applyTrackPick(p, C.TRACK_TYPE_AUDIO, wantAudio)
-            LangPrefs.isChinese(p.audioFormat?.language)
+            LangPrefs.isChinese(currentAudio?.language)
         } else {
-            applyChineseAudio(p)
+            applyChineseAudio(p, currentAudio)
         }
 
         when {
@@ -642,8 +696,8 @@ class PlayerActivity : Activity() {
      * 为什么不只靠 setPreferredAudioLanguages：Media3 打分里 default 标记也有权重，
      * 遇到"英轨标了默认、中轨没标"的片子会挑错。所以只要认出中文轨，就显式覆盖。
      */
-    private fun applyChineseAudio(p: ExoPlayer): Boolean {
-        if (LangPrefs.isChinese(p.audioFormat?.language)) return true
+    private fun applyChineseAudio(p: Player, current: Format?): Boolean {
+        if (LangPrefs.isChinese(current?.language)) return true
 
         // ① 按语言标签，把所有中文轨收集起来
         val cnRefs = ArrayList<TrackRef>(2)
@@ -749,10 +803,10 @@ class PlayerActivity : Activity() {
     }
 
     private fun refreshTrackInfo() {
-        val p = engine?.player as? ExoPlayer ?: return
+        val p = engine?.player ?: return
         val parts = ArrayList<String>(2)
 
-        p.audioFormat?.let { f ->
+        engine?.selectedAudioFormat?.let { f ->
             parts.add(
                 when {
                     LangPrefs.isChinese(f.language) -> "国语"
@@ -795,7 +849,7 @@ class PlayerActivity : Activity() {
         when {
             httpCode == 403 -> {
                 Diagnostics.record("http 403", FailureKind.SOURCE, sourceIndex, softLevel)
-                showError("这台电视没有播放权限\n请把设备 ID 发给服务商")
+                showError("这台电视没有播放权限\n设备 ID：${App.session.deviceId}")
                 return
             }
             httpCode == 404 -> {
@@ -816,14 +870,26 @@ class PlayerActivity : Activity() {
         escalate(error.errorCodeName, kind)
     }
 
-    /** 有界降级：按 PlaybackPolicy 生成的序列逐步推进，绝不无限重试 */
+    /**
+     * 有界降级：按 PlaybackPolicy 生成的序列逐步推进，绝不无限重试。
+     *
+     * 归因结果会参与决策：容器解不开、音频输出拿不下、片源本身坏了这几类，
+     * 换软解也没用 —— 直接把"软解重试"跳过去，少让用户等一整个失败周期。
+     */
     private fun escalate(reason: String, kind: FailureKind = FailureKind.UNKNOWN) {
         Diagnostics.record(reason, kind, sourceIndex, softLevel)
-        if (attemptIndex + 1 >= attempts.size) {
-            showError("这部片子暂时播不了\n换一部试试吧")
+
+        val skipSoft = PlaybackPolicy.shouldSkipSoftDecode(kind)
+        var nextIndex = attemptIndex + 1
+        if (skipSoft) {
+            while (nextIndex < attempts.size && attempts[nextIndex].softLevel > 0) nextIndex++
+        }
+        if (nextIndex >= attempts.size) {
+            showError(FailureClassifier.userMessage(kind))
             return
         }
-        val next = attempts[++attemptIndex]
+        attemptIndex = nextIndex
+        val next = attempts[attemptIndex]
         // ★ 这里是从播放器回调里进来的，不能在回调里直接 release 播放器
         ui.post {
             if (destroyed) return@post
@@ -835,20 +901,41 @@ class PlayerActivity : Activity() {
 
     // ------------------------------------------------------------ 看门狗
 
+    /**
+     * 看门狗。
+     *
+     * 第一轮（30s 没出画）：换软解试一次 —— 这是唯一一次"重建播放器"的机会。
+     * 之后只更新提示文字，不反复重建：慢网真的在缓冲时，重建只会从头再来。
+     * 但必须有终点：连续 [MAX_WATCHDOG_ROUNDS] 轮还没出画就明确失败，
+     * 不能让转圈圈永远转下去（方案里的"必然终止"）。
+     */
     private val watchdog = Runnable {
         // 判"这一个播放器"出没出画，不能拿 firstFrameSeen（那是整个 Activity 的）
         if (renderedThisSource || destroyed) return@Runnable
-        // 30 秒还没出画面：先换软解试一次；软解也不行就继续等，别反复重建
-        if (softLevel == 0) {
-            escalate("watchdog: no first frame", FailureKind.UNKNOWN)
-        } else {
-            // 还在等，别让转圈圈停下 —— 停下了就变成"黑屏卡死"的样子
-            updateLoadingText("网络有点慢，正在继续加载…")
+        watchdogRounds++
+        when {
+            watchdogRounds == 1 && softLevel == 0 ->
+                escalate("watchdog: no first frame", FailureKind.UNKNOWN)
+
+            watchdogRounds >= MAX_WATCHDOG_ROUNDS -> {
+                Diagnostics.record(
+                    "watchdog: give up after ${watchdogRounds * WATCHDOG_MS / 1000}s",
+                    FailureKind.UNKNOWN,
+                    sourceIndex,
+                    softLevel,
+                )
+                showError(FailureClassifier.userMessage(FailureKind.UNKNOWN))
+            }
+
+            else ->
+                // 还在等，别让转圈圈停下 —— 停下了就变成"黑屏卡死"的样子
+                updateLoadingText("网络有点慢，正在继续加载…")
         }
     }
 
     private fun startWatchdog() {
         ui.removeCallbacks(watchdog)
+        watchdogRounds = 0
         ui.postDelayed(watchdog, WATCHDOG_MS)
     }
 
@@ -1397,7 +1484,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun friendly(e: Throwable): String = when {
-        e is EmbyException && e.isDeviceRejected -> "这台电视没有播放权限\n请把设备 ID 发给服务商"
+        e is EmbyException && e.isDeviceRejected -> "这台电视没有播放权限\n设备 ID：${App.session.deviceId}"
         e is EmbyException -> e.message
         e is java.net.SocketTimeoutException -> "连不上服务器，检查一下网络"
         e is java.net.UnknownHostException -> "找不到服务器，检查一下网络"

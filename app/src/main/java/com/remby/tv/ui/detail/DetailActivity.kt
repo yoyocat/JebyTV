@@ -203,7 +203,7 @@ class DetailActivity : Activity() {
 
         tvTitle.text = it.displayName
         val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
-        tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy)
+        tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
         tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
 
         btnPlay.text = playButtonText(positionMs(it))

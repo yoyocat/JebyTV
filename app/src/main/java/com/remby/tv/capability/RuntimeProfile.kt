@@ -9,7 +9,14 @@ enum class RuntimeProfile {
     LITE,
     STANDARD;
 
-    /** 图片内存缓存占最大堆的比例 */
+    /**
+     * 图片内存缓存占最大堆的比例。
+     *
+     * 改动前是全局 0.12。Lite 收紧到 0.10（低端机优先保堆），
+     * Standard 放宽到 0.16 —— 它要求 64 位 + API 26 + memoryClass ≥ 160MB，
+     * 多出来的这部分换海报滚动时的命中率。如果后面发现 OOM 回潮，
+     * 先把这个值调回 0.12。
+     */
     val imageCachePercent: Double
         get() = if (this == LITE) 0.10 else 0.16
 

@@ -7,6 +7,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class LinkResult(
     val throughputMbps: Double,
@@ -19,17 +21,29 @@ data class LinkResult(
  *
  * 不测通用网速，而是向真实媒体地址发一个 Range 请求，
  * 得到对这条播放链路更有意义的吞吐与延迟估计。
+ *
+ * ★ 吞吐只统计「首字节之后」的传输时间。
+ *   面板在海外，RTT 实测 205ms；如果把建连和 TTFB 算进分母，
+ *   256KB 在千兆链路上也会被测成 9Mbps —— 于是缓冲被降到低带宽档、
+ *   码率上限被压到探测值，好网络反而播得更差。这个坑踩过，别改回去。
  */
 object LinkProbe {
 
     private const val TAG = "RembyTV"
     private const val PROBE_BYTES = 256 * 1024
 
+    /** 传输时间过短时读数会被调度抖动放大，用一个下限兜住 */
+    private const val MIN_TRANSFER_MS = 15L
+
+    /** 局域网直连可能测出离谱的高值，夹一下再交给上层 */
+    private const val MAX_MBPS = 1_000.0
+
     private val probeClient by lazy {
         Net.http.newBuilder()
-            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            // 只测 256KB，8 秒够慢速链路读完；超时就当探测失败
+            .callTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
@@ -45,16 +59,24 @@ object LinkProbe {
             .get()
             .build()
 
-        val start = System.nanoTime()
         try {
             probeClient.newCall(request).execute().use { resp ->
-                val elapsedMs = ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+                // 建连 + 请求 + 首字节：这才是"延迟"，不进吞吐的分母
+                val ttfbMs = (resp.receivedResponseAtMillis - resp.sentRequestAtMillis)
+                    .coerceAtLeast(1L)
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "link probe http=${resp.code} url=$safeUrl")
-                    return@withContext LinkResult(0.0, elapsedMs, false)
+                    Log.w(TAG, "link probe http=${resp.code} ttfb=${ttfbMs}ms url=$safeUrl")
+                    return@withContext LinkResult(0.0, ttfbMs, false)
                 }
+                val body = resp.body
+                if (body == null) {
+                    Log.w(TAG, "link probe empty body ttfb=${ttfbMs}ms url=$safeUrl")
+                    return@withContext LinkResult(0.0, ttfbMs, false)
+                }
+
+                val startedAt = System.nanoTime()
                 var bytes = 0L
-                resp.body?.byteStream()?.use { stream ->
+                body.byteStream().use { stream ->
                     val buf = ByteArray(16 * 1024)
                     while (isActive) {
                         val n = stream.read(buf)
@@ -63,10 +85,17 @@ object LinkProbe {
                         if (bytes >= PROBE_BYTES) break
                     }
                 }
-                val seconds = elapsedMs / 1000.0
-                val mbps = if (bytes > 0 && seconds > 0) bytes * 8.0 / seconds / 1_000_000.0 else 0.0
-                Log.i(TAG, "link probe ${mbps.format()} Mbps rtt=${elapsedMs}ms bytes=$bytes url=$safeUrl")
-                LinkResult(mbps, elapsedMs, mbps > 0.0)
+                val transferMs = ((System.nanoTime() - startedAt) / 1_000_000L)
+                    .coerceAtLeast(MIN_TRANSFER_MS)
+                val mbps = (bytes * 8.0 / (transferMs / 1000.0) / 1_000_000.0)
+                    .coerceIn(0.0, MAX_MBPS)
+
+                Log.i(
+                    TAG,
+                    "link probe ${mbps.format()} Mbps ttfb=${ttfbMs}ms " +
+                        "transfer=${transferMs}ms bytes=$bytes url=$safeUrl",
+                )
+                LinkResult(mbps, ttfbMs, bytes > 0)
             }
         } catch (e: IOException) {
             Log.w(TAG, "link probe failed ${e.javaClass.simpleName}: ${e.message} url=$safeUrl")
@@ -74,5 +103,5 @@ object LinkProbe {
         }
     }
 
-    private fun Double.format(): String = String.format(java.util.Locale.US, "%.1f", this)
+    private fun Double.format(): String = String.format(Locale.US, "%.1f", this)
 }

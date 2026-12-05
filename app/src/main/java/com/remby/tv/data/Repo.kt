@@ -1,6 +1,7 @@
 package com.remby.tv.data
 
 import android.os.SystemClock
+import com.remby.tv.App
 import com.remby.tv.api.server.MediaServer
 import com.remby.tv.api.server.MediaServerFactory
 import com.remby.tv.api.server.ServerProfile
@@ -28,9 +29,12 @@ class Repo(private val session: Session) {
 
     private fun ensure(): MediaServer = synchronized(this) {
         val c = cached
+        // serverKind 也要进 key：同一个地址从 Jellyfin 换成 Emby 时，
+        // token/deviceId 可能完全一样，漏了它就会继续用旧 adapter
         if (c != null && c.token == session.token &&
             c.baseUrl == session.server &&
-            c.deviceId == session.deviceId
+            c.deviceId == session.deviceId &&
+            c.profile.kind.name == session.serverKind
         ) {
             return c
         }
@@ -54,6 +58,8 @@ class Repo(private val session: Session) {
         cached = null
         homeCache = null
         homeAt = 0L
+        // 链路探测结果是针对上一台服务器的，不能带到新会话里
+        App.clearLink()
     }
 
     // ------------------------------------------------------------ 首页
