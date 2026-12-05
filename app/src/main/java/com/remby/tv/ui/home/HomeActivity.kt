@@ -30,6 +30,7 @@ import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LibraryFilter
 import com.remby.tv.data.Repo
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.data.TabOrder
 import com.remby.tv.net.LanBridge
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
@@ -1091,9 +1092,14 @@ class HomeActivity : Activity() {
         // 撤掉问候语，位置让给搜索 —— 找不到片子的时候正是最需要它的时候。
         list.add(TabItem(TAB_SEARCH, "搜索", null, ""))
         list.add(TabItem(TAB_HOME, "首页", null, ""))
-        for (l in libs) {
-            // 设置里勾掉的库不上标签条
-            if (App.session.isLibraryHidden(l.id)) continue
+
+        // 设置里能勾掉不显示的库，也能排顺序（常用放前面）。先筛后排：
+        // 排的是"能看到的那些"，隐藏的库留在顺序表里不占位置
+        val shown = libs.filterNot { App.session.isLibraryHidden(it.id) }
+        val ordered = TabOrder.apply(shown.map { it.id }, App.session.tabOrder())
+        val byId = shown.associateBy { it.id }
+        for (id in ordered) {
+            val l = byId[id] ?: continue
             list.add(TabItem("lib:${l.id}", l.name, l.id, typesFor(l.collectionType)))
         }
 
@@ -1679,6 +1685,7 @@ class HomeActivity : Activity() {
         val labels = arrayOf(
             "字幕：${App.session.subtitleModeLabel}",
             tabLabel,
+            "标签顺序",
             "媒体库默认排序 / 筛选",
             "高级设置",
             "重新登录",
@@ -1696,11 +1703,13 @@ class HomeActivity : Activity() {
 
                     1 -> openTabVisibility()
 
-                    2 -> openLibraryDefaults()
+                    2 -> openTabOrder()
 
-                    3 -> openAdvancedSettings()
+                    3 -> openLibraryDefaults()
 
-                    4 -> {
+                    4 -> openAdvancedSettings()
+
+                    5 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1848,6 +1857,34 @@ class HomeActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    // ------------------------------------------------------------ 标签顺序
+
+    /**
+     * 排顶部标签的顺序，常用的挪到前面。
+     *
+     * 只列当前显示着的库 —— 被藏掉的库根本不在标签条上，排它没有意义。
+     * 存的是库 id，服务商改名不影响；顺序表里没有的库（以后新加的）排到最后。
+     */
+    private fun openTabOrder() {
+        val libs = App.repo.cachedLibraries().orEmpty()
+            .filterNot { App.session.isLibraryHidden(it.id) }
+        if (libs.isEmpty()) {
+            toast("还没读到媒体库，等一下再试")
+            return
+        }
+        TabOrderDialog(
+            context = this,
+            libraries = libs,
+            order = App.session.tabOrder(),
+            onApply = { ids ->
+                App.session.setTabOrder(ids)
+                // 重建标签条：buildTabs 按 key 认当前页，位置变了不会被踢回首页
+                buildTabs(App.repo.cachedLibraries().orEmpty())
+                toast("标签顺序已保存")
+            },
+        ).show()
     }
 
     // ------------------------------------------------------------ 媒体库默认值

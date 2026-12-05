@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  顶部标签的排序面板。
+
+  和筛选面板一样只有一个窗口：一列库名，← → 直接换位置，不用"选中再移动"两步。
+  电视上没有拖拽，左右键是唯一顺手的"挪一格"。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="560dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/menu_panel_bg"
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingTop="16dp"
+    android:paddingRight="20dp"
+    android:paddingBottom="14dp">
+
+    <TextView
+        android:id="@+id/tvOrderTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="标签顺序"
+        android:textColor="@color/text_primary"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="常用的排前面。这里排第 1 的，就是标签条上搜索/首页之后的第一个。"
+        android:textColor="@color/text_dim"
+        android:textSize="15sp" />
+
+    <ScrollView
+        android:id="@+id/svOrder"
+        android:layout_width="match_parent"
+        android:layout_height="360dp"
+        android:layout_marginTop="10dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/listOrder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="↑ ↓ 选择    ← → 挪一格    OK 保存    返回 取消"
+        android:textColor="@color/text_dim"
+        android:textSize="15sp" />
+
+</LinearLayout>

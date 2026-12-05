@@ -141,6 +141,24 @@ class Session(context: Context) {
     val hiddenLibraryCount: Int
         get() = hiddenLibraries.split(',').count { it.isNotBlank() }
 
+    /**
+     * 顶部标签的排列顺序（媒体库 id，逗号分隔）。
+     *
+     * 空 = 按服务端返回的顺序。只存 id 不存名字：服务商改名不该让顺序失效。
+     * 顺序表里没有的库（新加的）排到最后，彼此保持服务端顺序 ——
+     * 加一个库不该把用户排好的顺序打乱。
+     */
+    private var tabOrderRaw: String
+        get() = sp.getString("tabOrder", "").orEmpty()
+        set(v) = sp.edit().putString("tabOrder", v).apply()
+
+    fun tabOrder(): List<String> =
+        tabOrderRaw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+    fun setTabOrder(ids: List<String>) {
+        tabOrderRaw = ids.joinToString(",")
+    }
+
     val isLoggedIn: Boolean
         get() = !token.isNullOrEmpty() && !userId.isNullOrEmpty()
 
