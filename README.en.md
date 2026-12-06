@@ -129,7 +129,7 @@ Quality First and Speed First presets adjust the resolution penalties and bitrat
 |---|---|---|
 | Server | Emby / Jellyfin | Auto-detected; `MediaServer` interface + `ServerProfile` |
 | Language | Kotlin | 2.2.10 |
-| Build | AGP + Gradle | 8.11.1 / 8.13 |
+| Build | AGP + Gradle | 8.11.1 / 8.14.8 |
 | SDK | compile / target / min | 36 / 34 / 23 |
 | ABI | `armeabi-v7a` + `arm64-v8a` | One APK per ABI |
 | Runtime tier | LITE / STANDARD | Picked from device capabilities |
@@ -146,7 +146,7 @@ Quality First and Speed First presets adjust the resolution penalties and bitrat
 
 ## Build and install
 
-You need JDK 17, Android SDK Platform 36, Build-Tools 36.0.0 and Gradle 8.13. No NDK is required: FFmpeg libraries come from the nextlib AAR.
+You need JDK 17, Android SDK Platform 36, Build-Tools 36.0.0 and Gradle 8.14.8. No NDK is required: FFmpeg libraries come from the nextlib AAR.
 
 ```bash
 # Run from the project root

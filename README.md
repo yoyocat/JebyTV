@@ -129,7 +129,7 @@
 |---|---|---|
 | 服务端 | Emby / Jellyfin | 自动探测；`MediaServer` 接口 + `ServerProfile` |
 | 语言 | Kotlin | 2.2.10 |
-| 构建 | AGP + Gradle | 8.11.1 / 8.13 |
+| 构建 | AGP + Gradle | 8.11.1 / 8.14.8 |
 | SDK | compile / target / min | 36 / 34 / 23 |
 | ABI | `armeabi-v7a` + `arm64-v8a` | 按 ABI 拆成两个 APK |
 | 运行时档位 | LITE / STANDARD | 由设备能力自动判定 |
@@ -146,7 +146,7 @@
 
 ## 构建与安装
 
-需要 JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Gradle 8.13。工程不需要 NDK，FFmpeg 动态库来自 nextlib AAR。
+需要 JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Gradle 8.14.8。工程不需要 NDK，FFmpeg 动态库来自 nextlib AAR。
 
 ```bash
 # 在工程根目录执行

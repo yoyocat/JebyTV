@@ -605,7 +605,7 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 ## 10. 自动发布
 
 - 触发用 `v*` tag push，不用 `release: published`：推完标签就有产物，不必先建空 Release 再等流水线回填。`workflow_dispatch` 是手动兜底，可指定已有标签。
-- CI 装 JDK 17 / Platform 36 / Build-Tools 36.0.0 / Gradle 8.13，和 README 的本地要求一致。`android.builder.sdkDownload=false` 下必须先用 `sdkmanager` 装齐 SDK，否则 AGP 会直接失败。
+- CI 装 JDK 17 / Platform 36 / Build-Tools 36.0.0 / Gradle 8.14.8，和 README 的本地要求一致。`android.builder.sdkDownload=false` 下必须先用 `sdkmanager` 装齐 SDK，否则 AGP 会直接失败。
 - checkout 用 `fetch-depth: 0`：`versionCode` 来自 `git rev-list --count HEAD`，浅克隆会把每个构建都算成 1。
 - 发布 release 构建类型：签名交给 Gradle 的 `signingConfigs.release`，`assembleRelease` 直接产出 `app-<abi>-release.apk`。早先是 gradle 出 unsigned、流水线再拿 `apksigner` 补签，同一个决定写在两个地方，本地 `assembleRelease` 永远拿不到能装的包。
 - 只有一把 keystore：`signing/jeby-release.p12`（PKCS12，RSA 4096，别名 `jeby`，有效期 10000 天），口令在同目录的 `keystore.properties`，整个 `signing/` 进 `.gitignore`。本机 Gradle 读 properties，CI 读环境变量（`SIGNING_KEYSTORE` / `SIGNING_STORE_PASSWORD` / `SIGNING_KEY_ALIAS` / `SIGNING_KEY_PASSWORD`），两条路指向同一把钥匙 —— 这是"本地包能覆盖安装 CI 包"的唯一前提。PKCS12 不允许 store 与 key 用不同口令，所以两个密码 Secret 必须填一样的值。
@@ -614,4 +614,5 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 - 流水线用 `apksigner verify --print-certs` 做硬校验：没签名直接 `exit 1`，证书 SHA-256 顺带写进 Release 说明，装完能对一下是不是同一把钥匙。
 - 流水线构建时排除 `lintVital*`：现有 `HomeActivity` 里 `rvGrid` / `rvSearch` 的 `setHasFixedSize(true)` 被 lint 判为 fatal（wrap_content 与固定尺寸冲突），本地出 `dist` 时同样绕过了这一步。这是先于发布流程存在的告警，改 RecyclerView 属于焦点敏感改动，不在发布 workflow 里顺手改；要消除就得单独修 `HomeActivity` 并在电视上走焦点路径。
 - 发布资源名带 `JebyTV` 前缀和标签，别再叫 `app-*-debug.apk`，老人看 Release 页面时认不出哪个是电视要装的。
+- Gradle 停在 8.14.8，不上 9.x：8.14 是 8 系最后一个仍在收补丁的版本，够消掉 EOL 提示。构建结束时 Gradle 自己会报 `incompatible with Gradle 9.0`，用的是 AGP 8.11.1 / Kotlin 2.2.10 插件里的旧 API；而 AGP 9.5 要求 Gradle ≥ 9.6，所以上 9 必须连 AGP 一起跳大版本，再重新验证全部编译产物。和发布链路无关，不做。
 - 用 `gh` CLI 发 Release，权限只给 `contents: write`；同一个标签重跑时 `gh release upload --clobber` 覆盖旧资源。
