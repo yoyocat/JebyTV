@@ -71,14 +71,17 @@ class RuntimeProfileTest {
 
     @Test
     fun `buffer budget follows real ram size`() {
-        val small = RuntimeProfile.LITE.bufferBudgetBytes(512)
+        val tiny = RuntimeProfile.LITE.bufferBudgetBytes(256)
+        val small = RuntimeProfile.LITE.bufferBudgetBytes(1024)
         val mid = RuntimeProfile.LITE.bufferBudgetBytes(1667)
         val large = RuntimeProfile.LITE.bufferBudgetBytes(4096)
 
+        assertEquals(64L * 1024 * 1024, tiny.toLong())
+        assertEquals(128L * 1024 * 1024, small.toLong())
+        assertEquals(208, mid / 1024 / 1024)
+        assertEquals(256L * 1024 * 1024, large.toLong())
         assertTrue(mid > small)
         assertTrue(large >= mid)
-        assertEquals(RuntimeProfile.LITE.defaultBufferBudgetBytes / 2, small)
-        assertEquals(RuntimeProfile.LITE.defaultBufferBudgetBytes * 3 / 2, large)
     }
 
     @Test

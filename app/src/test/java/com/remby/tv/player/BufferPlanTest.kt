@@ -13,7 +13,7 @@ class BufferPlanTest {
     fun `普通码率下由时间上限决定`() {
         val (min, max) = BufferPlan.durations(7_095_108, RuntimeProfile.LITE, budget, grown = false)
         assertEquals(15_000, min)
-        assertEquals(30_000, max)
+        assertEquals(60_000, max)
     }
 
     @Test
@@ -33,7 +33,7 @@ class BufferPlanTest {
         val large = BufferPlan.durations(
             bitrate,
             RuntimeProfile.LITE,
-            budget * 2,
+            budget * 4,
             grown = false,
         )
         assertTrue(large.second > small.second)
@@ -43,27 +43,32 @@ class BufferPlanTest {
     fun `低码率不会超过时间上限`() {
         val (min, max) = BufferPlan.durations(2_000_000, RuntimeProfile.LITE, budget, grown = false)
         assertEquals(15_000, min)
-        assertEquals(30_000, max)
+        assertEquals(60_000, max)
     }
 
     @Test
     fun `卡过一次之后加预算但仍受字节约束`() {
         val (min, max) = BufferPlan.durations(7_095_108, RuntimeProfile.LITE, budget, grown = true)
         assertEquals(25_000, min)
-        assertTrue(max in min..60_000)
+        assertTrue(max in min..120_000)
     }
 
     @Test
     fun `STANDARD 档位给更大的预算`() {
-        val (min, max) = BufferPlan.durations(7_095_108, RuntimeProfile.STANDARD, budget, grown = false)
+        val (min, max) = BufferPlan.durations(
+            7_095_108,
+            RuntimeProfile.STANDARD,
+            budget * 2,
+            grown = false,
+        )
         assertEquals(20_000, min)
-        assertEquals(45_000, max)
+        assertEquals(90_000, max)
     }
 
     @Test
     fun `码率未知时退回时间上限`() {
         val (min, max) = BufferPlan.durations(0L, RuntimeProfile.LITE, budget, grown = false)
         assertEquals(15_000, min)
-        assertEquals(30_000, max)
+        assertEquals(60_000, max)
     }
 }

@@ -88,16 +88,22 @@ Media3 的 `DefaultAllocator` 走 `ByteBuffer.allocateDirect`，是 direct 内�
 
 `BufferPlan.durations()` 先算字节预算：`budgetMs = budgetBytes / (bitrate / 8)`，再用它夹时间上限，下限 10 秒。
 
-预算不写死，由 `RuntimeProfile.bufferBudgetBytes(totalMemMb)` 按设备物理内存的 5% 推导，夹在默认值的 0.5x~1.5x 之间（LITE 32~96MB、STANDARD 64~192MB）。`totalMemMb` 来自 `ActivityManager.MemoryInfo.totalMem`，和档位一起在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；取不到就退回默认值。
+预算由 `RuntimeProfile.bufferBudgetBytes(totalMemMb)` 按物理内存的 1/8 推导，夹在 64~256MB。`totalMemMb` 来自 `ActivityManager.MemoryInfo.totalMem`，和档位一起在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；取不到就退回默认值。
 
-这台电视上报 1628MB → 预算 81MB（原来写死 32MB）：
+**时间上限必须同时放宽**：只提预算不提秒数是白费。7 Mbps 的片在 30 秒处就被时间上限截住，只占 26MB，预算给到 200MB 也用不上。所以 LITE 从 30s 提到 60s、STANDARD 从 45s 提到 90s。ExoPlayer 自己的 `DefaultLoadControl` 默认就是 50 秒，30 秒比它还保守。
 
-- 7.1 Mbps → 预算允许 96 秒，仍被 30 秒上限截住
-- 25 Mbps → 27.3 秒（原来 10.7 秒）
-- 50 Mbps → 13.6 秒
-- 80 Mbps 以上 → 撞 10 秒下限，实际占用会超出预算
+这台电视（1628MB → 203MB 预算）的实测深度：
 
-最后一条是已知取舍：10 秒是"别还没缓冲够就开播"的底线，比它更浅等于把卡顿概率换成内存安全。这类片在 32 位设备上本来就只能靠硬解和局域网带宽兜底。
+| 码率 | 30s 时代 | 现在 |
+|---|---|---|
+| 7.1 Mbps | 30s / 25MB | 60s / 51MB |
+| 25 Mbps | 10.7s / 33MB | 60s / 179MB |
+| 50 Mbps | 10s / 62MB | 34s / 203MB |
+| 120 Mbps | 10s / 150MB | 14.2s / 203MB |
+
+"200MB 会不会太多"不是拍的，是量的：32 位进程 `VmSize` 1.58GB（用户态还有约 1.4GB 余量），`VmRSS` 只有 55MB，系统 `MemAvailable` 622MB、另有 512MB swap。播放时进程涨到 250MB 左右，仍处在最前面的优先级（前台播放 `oom_score_adj` 0），LMK 挑不到它。
+
+只有码率超过约 162 Mbps 才会重新撞到 10 秒下限。撞到时占用已被预算压住，不会像以前那样随码率翻倍。
 
 码率取 `MediaSource.bitrate`（服务端给的整源码率）。取不到就退回纯时间上限。
 

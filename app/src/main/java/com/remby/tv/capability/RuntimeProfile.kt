@@ -14,16 +14,16 @@ enum class RuntimeProfile {
         get() = if (this == LITE) 15_000 else 20_000
 
     val bufferMaxMs: Int
-        get() = if (this == LITE) 30_000 else 45_000
+        get() = if (this == LITE) 60_000 else 90_000
 
     val defaultBufferBudgetBytes: Int
-        get() = if (this == LITE) 64 * 1024 * 1024 else 128 * 1024 * 1024
+        get() = if (this == LITE) 128 * 1024 * 1024 else 256 * 1024 * 1024
 
     fun bufferBudgetBytes(totalMemMb: Int): Int {
         if (totalMemMb <= 0) return defaultBufferBudgetBytes
         val share = totalMemMb.toLong() * 1024L * 1024L / BUDGET_SHARE
         return share
-            .coerceIn(defaultBufferBudgetBytes / 2L, defaultBufferBudgetBytes * 3L / 2L)
+            .coerceIn(MIN_BUDGET_BYTES.toLong(), MAX_BUDGET_BYTES.toLong())
             .toInt()
     }
 
@@ -36,7 +36,9 @@ enum class RuntimeProfile {
         get() = if (this == LITE) 60L else 90L
 
     companion object {
-        private const val BUDGET_SHARE = 20
+        private const val BUDGET_SHARE = 8
+        private const val MIN_BUDGET_BYTES = 64 * 1024 * 1024
+        private const val MAX_BUDGET_BYTES = 256 * 1024 * 1024
 
         fun decide(caps: DeviceCapabilities): RuntimeProfile = when {
             caps.apiLevel >= 26 && caps.is64Bit && caps.memoryClassMb >= 160 -> STANDARD

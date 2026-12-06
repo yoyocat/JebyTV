@@ -6,8 +6,8 @@ object BufferPlan {
 
     private const val GROW_MIN_MS = 10_000
     private const val GROW_MAX_MS = 15_000
-    private const val GROW_MIN_CEILING_MS = 30_000
-    private const val GROW_MAX_CEILING_MS = 60_000
+    private const val GROW_MIN_CEILING_MS = 45_000
+    private const val GROW_MAX_CEILING_MS = 120_000
     private const val FLOOR_MS = 10_000
 
     fun durations(
