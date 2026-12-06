@@ -35,6 +35,8 @@ import com.remby.tv.net.LanBridge
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleFont
+import com.remby.tv.settings.SubtitleSize
 import com.remby.tv.ui.common.allowOverflow
 import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.displayProfile
@@ -640,6 +642,14 @@ class HomeActivity : Activity() {
 
         etSearch.autoIme()
         etSearch.setOnClickListener { wakeSearchBox() }
+        etSearch.setOnKeyListener { _, keyCode, event ->
+            val ok = keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (!ok) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_UP) etSearch.showIme(0L)
+            true
+        }
 
         searchBridge.onSubmit = { form ->
             runOnUiThread {
@@ -1919,6 +1929,7 @@ class HomeActivity : Activity() {
         val tabLabel = if (hidden > 0) "顶部标签（已隐藏 $hidden 个）" else "顶部标签"
         val labels = arrayOf(
             "字幕：${App.session.subtitleModeLabel}",
+            "字幕样式：${App.subtitleSize.label} / ${App.subtitleFont.label}",
             tabLabel,
             "标签顺序",
             "媒体库默认排序 / 筛选",
@@ -1935,15 +1946,17 @@ class HomeActivity : Activity() {
                         toast("字幕：${App.session.subtitleModeLabel}")
                     }
 
-                    1 -> openTabVisibility()
+                    1 -> openSubtitleStyle()
 
-                    2 -> openTabOrder()
+                    2 -> openTabVisibility()
 
-                    3 -> openLibraryDefaults()
+                    3 -> openTabOrder()
 
-                    4 -> openAdvancedSettings()
+                    4 -> openLibraryDefaults()
 
-                    5 -> {
+                    5 -> openAdvancedSettings()
+
+                    6 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1952,6 +1965,64 @@ class HomeActivity : Activity() {
             }
             .setNegativeButton("关闭", null)
             .show()
+    }
+
+    private fun openSubtitleStyle() {
+        val labels = arrayOf(
+            "大小：${App.subtitleSize.label}",
+            "字体：${App.subtitleFont.label}",
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("字幕样式")
+            .setItems(labels) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> pickSubtitleSize()
+                    1 -> pickSubtitleFont()
+                }
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun pickSubtitleSize() {
+        val values = SubtitleSize.entries
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("字幕大小")
+            .setSingleChoiceItems(
+                values.map { it.label }.toTypedArray(),
+                App.subtitleSize.ordinal,
+            ) { dialog, which ->
+                App.session.subtitleSize = values[which].name
+                dialog.dismiss()
+                toast("字幕大小：${values[which].label}")
+                reopenSubtitleStyle()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickSubtitleFont() {
+        val values = SubtitleFont.entries
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("字幕字体")
+            .setSingleChoiceItems(
+                values.map { it.label }.toTypedArray(),
+                App.subtitleFont.ordinal,
+            ) { dialog, which ->
+                App.session.subtitleFont = values[which].name
+                dialog.dismiss()
+                toast("字幕字体：${values[which].label}")
+                reopenSubtitleStyle()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun reopenSubtitleStyle() {
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) openSubtitleStyle()
+        }
     }
 
     private fun openAdvancedSettings() {
@@ -2040,6 +2111,9 @@ class HomeActivity : Activity() {
             append("低密度大屏：").append(display.lowDensityLarge).append('\n')
             append("选源：").append(App.sourcePreset.label).append('\n')
             append("海报：").append(App.posterPreset.label).append('\n')
+            append("字幕：").append(App.session.subtitleModeLabel)
+                .append("（").append(App.subtitleSize.label)
+                .append(" / ").append(App.subtitleFont.label).append("）\n")
             if (server != null) {
                 append("服务端：").append(server.kind.name)
                     .append("（图片需要 tag=").append(server.imageTagRequired)

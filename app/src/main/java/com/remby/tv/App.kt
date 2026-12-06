@@ -19,6 +19,8 @@ import com.remby.tv.data.Session
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleFont
+import com.remby.tv.settings.SubtitleSize
 import com.remby.tv.ui.home.HomeActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +45,9 @@ class App : Application(), ImageLoaderFactory {
             private set
 
         lateinit var runtimeProfile: RuntimeProfile
+            private set
+
+        var bufferBudgetBytes: Int = 0
             private set
 
         private const val LINK_TTL_MS = 10 * 60_000L
@@ -73,6 +78,8 @@ class App : Application(), ImageLoaderFactory {
         val layoutPreset: LayoutPreset get() = LayoutPreset.from(session.layoutPreset)
         val sourcePreset: SourcePreset get() = SourcePreset.from(session.sourcePreset)
         val posterPreset: PosterPreset get() = PosterPreset.from(session.posterPreset)
+        val subtitleSize: SubtitleSize get() = SubtitleSize.from(session.subtitleSize)
+        val subtitleFont: SubtitleFont get() = SubtitleFont.from(session.subtitleFont)
 
         val detailPosterHeightPx: Int get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight)
 
@@ -89,6 +96,7 @@ class App : Application(), ImageLoaderFactory {
         instance = this
         capabilities = DeviceCapabilities.detect(this)
         runtimeProfile = RuntimeProfile.decide(capabilities)
+        bufferBudgetBytes = runtimeProfile.bufferBudgetBytes(capabilities.totalMemMb)
         session = Session(this)
         repo = Repo(session)
         installCrashGuard()

@@ -6,6 +6,8 @@ import com.remby.tv.BuildConfig
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleFont
+import com.remby.tv.settings.SubtitleSize
 import java.util.Locale
 import java.util.UUID
 
@@ -68,6 +70,16 @@ class Session(context: Context) {
             2 -> "一直关"
             else -> "自动（外语片自动开中文字幕）"
         }
+
+    var subtitleSize: String
+        get() = sp.getString("subtitleSize", SubtitleSize.NORMAL.name)
+            ?: SubtitleSize.NORMAL.name
+        set(v) = sp.edit().putString("subtitleSize", v).apply()
+
+    var subtitleFont: String
+        get() = sp.getString("subtitleFont", SubtitleFont.DEFAULT.name)
+            ?: SubtitleFont.DEFAULT.name
+        set(v) = sp.edit().putString("subtitleFont", v).apply()
 
     var layoutPreset: String
         get() = sp.getString("layoutPreset", LayoutPreset.AUTO.name)

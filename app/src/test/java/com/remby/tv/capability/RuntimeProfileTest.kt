@@ -68,4 +68,22 @@ class RuntimeProfileTest {
         val big = DeviceCapabilities(30, true, 256) { setOf("video/hevc") }
         assertTrue(big.supportsHdr)
     }
+
+    @Test
+    fun `buffer budget follows real ram size`() {
+        val small = RuntimeProfile.LITE.bufferBudgetBytes(512)
+        val mid = RuntimeProfile.LITE.bufferBudgetBytes(1667)
+        val large = RuntimeProfile.LITE.bufferBudgetBytes(4096)
+
+        assertTrue(mid > small)
+        assertTrue(large >= mid)
+        assertEquals(RuntimeProfile.LITE.defaultBufferBudgetBytes / 2, small)
+        assertEquals(RuntimeProfile.LITE.defaultBufferBudgetBytes * 3 / 2, large)
+    }
+
+    @Test
+    fun `buffer budget falls back when ram is unknown`() {
+        val profile = RuntimeProfile.LITE
+        assertEquals(profile.defaultBufferBudgetBytes, profile.bufferBudgetBytes(0))
+    }
 }

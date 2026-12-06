@@ -1,5 +1,6 @@
 package com.remby.tv.capability
 
+import android.app.ActivityManager
 import android.content.Context
 import android.media.MediaCodecList
 import android.os.Build
@@ -10,6 +11,7 @@ class DeviceCapabilities(
     val apiLevel: Int,
     val is64Bit: Boolean,
     val memoryClassMb: Int,
+    val totalMemMb: Int = 0,
     private val codecsProvider: () -> Set<String> = { emptySet() },
 ) {
     val codecs: Set<String> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -31,19 +33,24 @@ class DeviceCapabilities(
             val api = Build.VERSION.SDK_INT
             val abis = runCatching { Build.SUPPORTED_ABIS }.getOrElse { emptyArray() }
             val is64Bit = abis.any { it.contains("64", ignoreCase = true) }
-            val memory = runCatching {
-                val am = context.getSystemService(Context.ACTIVITY_SERVICE)
-                    as? android.app.ActivityManager
-                am?.memoryClass ?: 96
-            }.getOrDefault(96)
+            val am = runCatching {
+                context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            }.getOrNull()
+            val memory = runCatching { am?.memoryClass ?: 96 }.getOrDefault(96)
+            val totalMem = runCatching {
+                val info = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(info)
+                (info.totalMem / (1024L * 1024L)).toInt()
+            }.getOrDefault(0)
 
             val caps = DeviceCapabilities(
                 apiLevel = api,
                 is64Bit = is64Bit,
                 memoryClassMb = memory,
+                totalMemMb = totalMem,
                 codecsProvider = ::readCodecs,
             )
-            Log.i(TAG, "device caps api=$api abi64=$is64Bit heap=$memory")
+            Log.i(TAG, "device caps api=$api abi64=$is64Bit heap=$memory totalRam=${totalMem}MB")
             return caps
         }
 

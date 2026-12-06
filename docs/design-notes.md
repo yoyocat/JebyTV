@@ -73,6 +73,34 @@
 
 下次 `buildEngine` 加 10s/15s，上限 30s/60s。**只加不减**：卡过一次就说明这台机器在这个片源上需要更大余量，退回小缓冲只会重复卡。
 
+### 1.4.1 缓冲的边界是字节，不是秒
+
+原来的上限是纯时间（LITE 15s/30s、STANDARD 20s/45s），但缓冲区的内存占用跟**码率**成正比：
+
+| 码率 | 30s 缓冲 |
+|---|---|
+| 3 Mbps | 10.7 MB |
+| 7.1 Mbps | 25.4 MB |
+| 25 Mbps | 89.4 MB |
+| 40 Mbps | 143.1 MB |
+
+Media3 的 `DefaultAllocator` 走 `ByteBuffer.allocateDirect`，是 direct 内存，**不占那 128MB 的 Java 堆**，但算进进程 RSS，低内存时照样被 LMK 干掉。所以约束该是"设备能匀出多少内存"，而不是"堆还剩多少"。
+
+`BufferPlan.durations()` 先算字节预算：`budgetMs = budgetBytes / (bitrate / 8)`，再用它夹时间上限，下限 10 秒。
+
+预算不写死，由 `RuntimeProfile.bufferBudgetBytes(totalMemMb)` 按设备物理内存的 5% 推导，夹在默认值的 0.5x~1.5x 之间（LITE 32~96MB、STANDARD 64~192MB）。`totalMemMb` 来自 `ActivityManager.MemoryInfo.totalMem`，和档位一起在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；取不到就退回默认值。
+
+这台电视上报 1628MB → 预算 81MB（原来写死 32MB）：
+
+- 7.1 Mbps → 预算允许 96 秒，仍被 30 秒上限截住
+- 25 Mbps → 27.3 秒（原来 10.7 秒）
+- 50 Mbps → 13.6 秒
+- 80 Mbps 以上 → 撞 10 秒下限，实际占用会超出预算
+
+最后一条是已知取舍：10 秒是"别还没缓冲够就开播"的底线，比它更浅等于把卡顿概率换成内存安全。这类片在 32 位设备上本来就只能靠硬解和局域网带宽兜底。
+
+码率取 `MediaSource.bitrate`（服务端给的整源码率）。取不到就退回纯时间上限。
+
 ### 1.5 释放超时不是崩溃
 
 Media3 在 `release()` / detach surface 等不到播放线程退出时**不往外抛异常**，而是 `ExoPlaybackException.createForUnexpected(ExoTimeoutException, ...)` 发给每个 `onPlayerError`。日志里看着像"未捕获异常"，其实是回调。
@@ -128,6 +156,47 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 **不能只靠 `setPreferredAudioLanguages`**：Media3 打分里 default 标记也有权重，遇到"英轨标了默认、中轨没标"的片子会挑错。只要认出中文轨，就显式覆盖。
 
 字幕：中文片再叠一层中文字幕纯属碍事；外语片没字幕老人根本看不懂。所以默认"音轨不是中文、且有中文字幕时才开"。PGS/VobSub 这类 Media3 解不了的会被 `isTrackSupported` 挡掉 —— 选上了也只会黑屏，不如老实当它没有。
+
+### 1.9 字幕长什么样
+
+默认是黑底白字，而且**每句字幕各带一个黑方块**，不是整块底板。根因不在我们的代码里：`PlayerView` 构造时调 `subtitleView.setUserDefaultStyle()`，它去读系统的 `CaptioningManager`，而 `CaptionStyle.DEFAULT` 的第二个参数就是 `Color.BLACK`（`0xFF000000`）。所以哪怕系统里从没配过无障碍字幕，拿到的也是白字压黑底。
+
+`CaptionStyleCompat(foreground, background, window, edgeType, edgeColor, typeface)` 六个参数里，第二个和第三个都设成 `TRANSPARENT` 才没有底板。去掉底板后文字压在亮画面上会糊，所以描边用 `EDGE_TYPE_OUTLINE` + 黑色 —— 比 `DROP_SHADOW` 在 1080p 大字号下边缘更利落。
+
+还要 `setApplyEmbeddedStyles(false)` 和 `setApplyEmbeddedFontSizes(false)`：
+
+- ASS/SSA 自带样式，其中就有不透明底框（`BorderStyle=3`）和字号。不关掉，用户设了"透明 + 大号"也会被字幕文件里的样式盖回去。
+- 关掉只影响文字样式，`Cue.position` 的定位仍然生效，PGS 这类位图字幕也不受影响（`removeEmbeddedStyles` 不动 `Cue.bitmap`）。
+
+字号用 `setFractionalTextSize(fraction)`，按视图高度取比例，不跟 density 走。电视是 1080p，`0.053` ≈ 57px；小 0.040 / 标准 0.053 / 大 0.075 / 特大 0.100。字体走 `CaptionStyleCompat.typeface`，只给 `SANS_SERIF` / `SERIF` / `MONOSPACE` 三档通用族 —— 具体字形由系统映射，这台上宋体实际落到哪种由电视决定，不保证是真正的宋体。
+
+设置项在首页菜单的「设置 → 字幕样式」，改完下次起播生效（播放器创建时一次性应用）。
+
+### 1.10 看门狗不能把"加载慢"当成"解码坏"
+
+30 秒没出首帧就降级到软件解码，这条规则踩过坑：这部 1080p H.264（7.1 Mbps、1.1GB、续播到 297s）首次打开要 26 秒以上 —— 服务端在 Cloudflare 后面，起播要读 MKV 的 cues 再跳转到目标位置。硬件解码那一路其实一直在正常加载，只是还没轮到出画面，30 秒一到就被判死，切到软件解码。
+
+代价很大：ffmpeg 解 1080p H.264 要吃掉 4 核里的 3.4 核（`av:h264:df0..df3` 四个线程各占 15%+，进程总占用 86%），帧就掉。用 `dumpsys SurfaceFlinger --latency` 量，帧间隔中位数 53ms、均值 79ms，换算约 12–19 fps，而片子是 23.976 —— 三分之一以上的帧被丢掉，看着就是"卡顿、不流畅"。
+
+所以看门狗的判据不能只看时间，也不能按"续几次"来封顶。它每 30 秒检查一次，只做一件事：**播放器还在不在尝试**。
+
+- `playbackState == BUFFERING` 且 `isLoading` 为真 —— 说明还有加载在飞，续 30 秒，不设上限。
+- 否则才认为真的卡住：buffer 已经攒满、加载停了、还是没有画面，这才是解码器卡死，降级。
+
+不设上限是安全的，因为这条链路自己会收敛：缓冲区最多 30 秒（`bufferMaxMs`），攒满后加载自然停止、`isLoading` 转 false，下一轮就落到降级分支。而连接层的失败不用看门狗操心 —— OkHttp 配了 15 秒 connect / 30 秒 read 超时，断网会直接抛 `IOException` 走 `onLoadError`。反过来，按次数封顶是有害的：网络差的时候连接还没建起来，缓冲区当然是 0，这时候"超时"只会把一条正在建立的连接掐掉、换个解码器从头再来，越换越慢。
+
+诊断时另外补了三条日志，都挂在 `AnalyticsListener` 上：`onVideoDecoderInitialized`（解码器名，能直接区分 `OMX.amlogic.*` 和 ffmpeg）、`onDroppedVideoFrames`、`onLoadCompleted` 里超过 2 秒的慢加载。下次再"卡"，先看这三条。
+
+### 1.11 网络失败不该换解码器
+
+`shouldSkipSoftDecode(NETWORK)` 原来是 `false`，意思是：连接超时之后，下一次尝试会用**软件解码**重开同一个地址。这跟 1.10 是同一类错误 —— 换解码器治不了网络问题，只会把本来能硬解的片子拖进 3.4 核的软件解码。
+
+现在 `NETWORK` 进跳过列表，并且在此之前先给同一次尝试一次重连机会（`MAX_NETWORK_RETRIES = 1`）。理由是这两种失败要分开处理：
+
+- **网络抖了一下** → 同源同解码重开，往往就好了。换源是浪费，换解码是帮倒忙。
+- **网络确实不通** → 换下一个源（`softLevel = 0`），跳过软件解码那一档。
+
+超时也从 15s / 30s 抬到 **30s / 60s**。参考值：Media3 自己的 `DefaultHttpDataSource` 默认是 8s / 8s，我们本来就不算短。抬的理由是这条链路是海外 Cloudflare（RTT 205ms），而且实测起播要 26 秒 —— 中间多次 Range 请求，30 秒的读超时离一次正常的慢启动只差一点余量。`connectTimeout` 30 秒够 Linux 走完 4 次 SYN 重传（1/2/4/8 秒）。
 
 ---
 
@@ -447,6 +516,8 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 触摸屏是"手指点一下"触发的，遥控器没有"点"这个动作。必须显式 `showSoftInput`，否则用户就卡在一个空输入框前面（第一次登录时尤其致命）。
 
 要重试：刚 `requestFocus` 时窗口可能还没拿到输入法焦点，直接调会被忽略；`showSoftInput` 返回 false 也要再来一次。不重试的话，冷启动第一次登录经常"按了没反应"。
+
+按返回键收键盘时，事件被输入法自己吃掉，焦点还留在输入框里 —— 此时按 OK 必须能把键盘重新叫出来。`autoIme()` 里那条"点击就弹键盘"指望不上：它绑的 `OnClickListener` 紧接着被 `wakeSearchBox()` 覆盖了，而后者在输入框已经聚焦时 `requestFocus()` 直接返回 true、什么也不做。所以在 `etSearch` 上用 `setOnKeyListener` 直接接管确认键（down/up 都吃掉，避免留下按下态），up 时 `showIme`。
 
 ### 7.4 显示档位
 

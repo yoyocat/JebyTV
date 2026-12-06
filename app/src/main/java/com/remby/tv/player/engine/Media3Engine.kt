@@ -12,6 +12,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
@@ -72,6 +73,8 @@ class Media3Engine(
 
     private companion object {
         const val TAG = "JebyTV"
+
+        const val SLOW_LOAD_MS = 2_000L
 
         fun build(
             context: Context,
@@ -143,6 +146,47 @@ class Media3Engine(
                 wasCanceled: Boolean,
             ) {
                 Log.w(TAG, "loadError uri=${loadEventInfo.uri} ${error.javaClass.simpleName}: ${error.message}", error)
+            }
+
+            override fun onLoadCompleted(
+                eventTime: EventTime,
+                loadEventInfo: LoadEventInfo,
+                mediaLoadData: MediaLoadData,
+            ) {
+                if (loadEventInfo.loadDurationMs >= SLOW_LOAD_MS) {
+                    Log.w(
+                        TAG,
+                        "slowLoad bytes=${loadEventInfo.bytesLoaded} ms=${loadEventInfo.loadDurationMs}",
+                    )
+                }
+            }
+
+            override fun onVideoDecoderInitialized(
+                eventTime: EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                Log.i(TAG, "decoder=$decoderName init=${initializationDurationMs}ms")
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: EventTime,
+                format: Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?,
+            ) {
+                Log.i(
+                    TAG,
+                    "video ${format.sampleMimeType} ${format.width}x${format.height}@${format.frameRate}",
+                )
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long,
+            ) {
+                Log.w(TAG, "droppedFrames=$droppedFrames in ${elapsedMs}ms")
             }
 
             override fun onPlayerError(eventTime: EventTime, error: androidx.media3.common.PlaybackException) {

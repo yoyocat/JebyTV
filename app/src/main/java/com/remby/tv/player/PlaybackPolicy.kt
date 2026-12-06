@@ -32,9 +32,9 @@ object PlaybackPolicy {
         FailureKind.MIME_UNSUPPORTED,
         FailureKind.AUDIO_SINK,
         FailureKind.SOURCE,
+        FailureKind.NETWORK,
         -> true
 
-        FailureKind.NETWORK,
         FailureKind.RENDERER,
         FailureKind.UNKNOWN,
         -> false

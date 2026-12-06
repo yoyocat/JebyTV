@@ -35,6 +35,7 @@ import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.player.BufferPlan
 import com.remby.tv.player.Diagnostics
 import com.remby.tv.player.FailureClassifier
 import com.remby.tv.player.FailureKind
@@ -43,6 +44,7 @@ import com.remby.tv.player.PlaybackPolicy
 import com.remby.tv.player.engine.Media3Config
 import com.remby.tv.player.engine.Media3Engine
 import com.remby.tv.player.engine.PlaybackEngine
+import com.remby.tv.settings.SubtitleStyle
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
@@ -99,6 +101,8 @@ class PlayerActivity : Activity() {
         private const val WATCHDOG_MS = 30_000L
 
         private const val MAX_WATCHDOG_ROUNDS = 3
+
+        private const val MAX_NETWORK_RETRIES = 1
 
         private const val SEEK_MAX = 100_000
 
@@ -178,6 +182,8 @@ class PlayerActivity : Activity() {
 
     private var watchdogRounds = 0
 
+    private var networkRetries = 0
+
     private var prepareJob: Job? = null
 
     private var linkJob: Job? = null
@@ -215,6 +221,8 @@ class PlayerActivity : Activity() {
         tvError = findViewById(R.id.tvError)
         loadingPanel = findViewById(R.id.loadingPanel)
         tvLoading = findViewById(R.id.tvLoading)
+
+        applySubtitleStyle()
 
         seekBar.max = SEEK_MAX
 
@@ -254,6 +262,7 @@ class PlayerActivity : Activity() {
         renderedThisSource = false
         attempts = emptyList()
         attemptIndex = 0
+        networkRetries = 0
         sourceIndex = 0
         softLevel = 0
         scrubActive = false
@@ -335,6 +344,7 @@ class PlayerActivity : Activity() {
                 softLevel = 0
                 attempts = PlaybackPolicy.plan(list.size, sourceIndex)
                 attemptIndex = 0
+                networkRetries = 0
                 logBandwidth()
                 startSource()
             } catch (e: CancellationException) {
@@ -404,18 +414,20 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
-        val profile = App.runtimeProfile
-        val grown = rebufferSeen
+        val buffer = BufferPlan.durations(
+            src.bitrate,
+            App.runtimeProfile,
+            App.bufferBudgetBytes,
+            rebufferSeen,
+        )
         val config = Media3Config(
             softwareOnly = softLevel > 0,
             videoNeedsFfmpeg = SourcePicker.videoNeedsFfmpeg(src.videoStream),
             audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
                 SourcePicker.preferredAudioStream(src)?.codec,
             ),
-            bufferMinMs = if (grown) minOf(profile.bufferMinMs + 10_000, 30_000)
-            else profile.bufferMinMs,
-            bufferMaxMs = if (grown) minOf(profile.bufferMaxMs + 15_000, 60_000)
-            else profile.bufferMaxMs,
+            bufferMinMs = buffer.first,
+            bufferMaxMs = buffer.second,
             token = App.session.token,
         )
         val newEngine = Media3Engine(this, config)
@@ -539,6 +551,14 @@ class PlayerActivity : Activity() {
             name = "release-watchdog"
             start()
         }
+    }
+
+    private fun applySubtitleStyle() {
+        val view = playerView.subtitleView ?: return
+        view.setStyle(SubtitleStyle.caption(App.subtitleFont))
+        view.setApplyEmbeddedStyles(false)
+        view.setApplyEmbeddedFontSizes(false)
+        view.setFractionalTextSize(App.subtitleSize.fraction)
     }
 
     private fun applyInitialTrackPrefs(p: Player) {
@@ -775,6 +795,15 @@ class PlayerActivity : Activity() {
     private fun escalate(reason: String, kind: FailureKind = FailureKind.UNKNOWN) {
         Diagnostics.record(reason, kind, sourceIndex, softLevel)
 
+        if (kind == FailureKind.NETWORK && networkRetries < MAX_NETWORK_RETRIES) {
+            networkRetries++
+            ui.post {
+                if (destroyed) return@post
+                startSource()
+            }
+            return
+        }
+
         val skipSoft = PlaybackPolicy.shouldSkipSoftDecode(kind)
         var nextIndex = attemptIndex + 1
         if (skipSoft) {
@@ -785,6 +814,7 @@ class PlayerActivity : Activity() {
             return
         }
         attemptIndex = nextIndex
+        networkRetries = 0
         val next = attempts[attemptIndex]
         ui.post {
             if (destroyed) return@post
@@ -794,8 +824,16 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private val watchdog = Runnable {
+    private val watchdog: Runnable = Runnable {
         if (renderedThisSource || destroyed) return@Runnable
+        val p = player ?: return@Runnable
+
+        if (p.playbackState == Player.STATE_BUFFERING && p.isLoading) {
+            updateLoadingText("网络有点慢，正在继续加载…")
+            ui.postDelayed(watchdog, WATCHDOG_MS)
+            return@Runnable
+        }
+
         watchdogRounds++
         when {
             watchdogRounds == 1 && softLevel == 0 ->

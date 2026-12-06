@@ -43,8 +43,8 @@ class PlaybackPolicyTest {
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.MIME_UNSUPPORTED))
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.AUDIO_SINK))
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.SOURCE))
+        assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.NETWORK))
 
-        assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.NETWORK))
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.RENDERER))
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.UNKNOWN))
     }
