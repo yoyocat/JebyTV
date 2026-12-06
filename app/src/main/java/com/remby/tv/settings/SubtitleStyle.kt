@@ -7,8 +7,8 @@ import androidx.media3.ui.CaptionStyleCompat
 enum class SubtitleSize(val label: String, val fraction: Float) {
     SMALL("小", 0.040f),
     NORMAL("标准", 0.053f),
-    LARGE("大", 0.075f),
-    HUGE("特大", 0.100f),
+    LARGE("大", 0.064f),
+    HUGE("特大", 0.080f),
     ;
 
     companion object {

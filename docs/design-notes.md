@@ -174,7 +174,7 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 - ASS/SSA 自带样式，其中就有不透明底框（`BorderStyle=3`）和字号。不关掉，用户设了"透明 + 大号"也会被字幕文件里的样式盖回去。
 - 关掉只影响文字样式，`Cue.position` 的定位仍然生效，PGS 这类位图字幕也不受影响（`removeEmbeddedStyles` 不动 `Cue.bitmap`）。
 
-字号用 `setFractionalTextSize(fraction)`，按视图高度取比例，不跟 density 走。电视是 1080p，`0.053` ≈ 57px；小 0.040 / 标准 0.053 / 大 0.075 / 特大 0.100。字体走 `CaptionStyleCompat.typeface`，只给 `SANS_SERIF` / `SERIF` / `MONOSPACE` 三档通用族 —— 具体字形由系统映射，这台上宋体实际落到哪种由电视决定，不保证是真正的宋体。
+字号用 `setFractionalTextSize(fraction)`，按视图高度取比例，不跟 density 走。电视是 1080p，`0.053` ≈ 57px；小 0.040 / 标准 0.053 / 大 0.064 / 特大 0.080。字体走 `CaptionStyleCompat.typeface`，只给 `SANS_SERIF` / `SERIF` / `MONOSPACE` 三档通用族 —— 具体字形由系统映射，这台上宋体实际落到哪种由电视决定，不保证是真正的宋体。
 
 设置项在首页菜单的「设置 → 字幕样式」，改完下次起播生效（播放器创建时一次性应用）。
 
