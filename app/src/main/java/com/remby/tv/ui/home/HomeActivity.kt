@@ -114,11 +114,8 @@ class HomeActivity : Activity() {
          */
         private const val TAB_MOVE_WINDOW_MS = 500L
 
-        /**
-         * 分页缓存最多留几份。12 个库各一份 + 当前正在看的合集/剧集，
-         * 再留一点余量；超了就先把 drill 淘汰掉（见 trimPages）。
-         */
-        private const val MAX_PAGES = 14
+        /** 标签条让位/归位的滑动时长。和它自己淡入淡出用同一个值，看着是一个动作 */
+        private const val BAR_ANIM_MS = 140L
     }
 
     /**
@@ -128,24 +125,6 @@ class HomeActivity : Activity() {
      * SharedPreferences + DisplayProfile 解析。档位只有 recreate() 才会变。
      */
     private val gridSpan: Int by lazy { displayProfile().gridSpan }
-
-    /** 一个分页列表的全部状态。切走再切回来直接复用，不用重头请求 */
-    private class PageState {
-        val items = ArrayList<BaseItem>()
-
-        /** 已经收进来的 id，用来给服务端重复返回的分页去重 */
-        val ids = HashSet<String>()
-        var next = 0
-        var total = 0
-        var done = false
-        var loading = false
-
-        /** 当前在跑的那个请求。重新来过时先取消它，免得旧结果覆盖新结果 */
-        var job: Job? = null
-
-        /** 每次重新来过换一个令牌，旧协程收尾时不会把新请求的 loading 抹掉 */
-        var token: Any? = null
-    }
 
     /**
      * 往里钻的一层：合集里的片子、剧集里的分集。
@@ -296,6 +275,7 @@ class HomeActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private lateinit var topBar: ViewGroup
+    private lateinit var content: View
     private lateinit var tvGreeting: TextView
     private lateinit var rvTabs: RecyclerView
     private lateinit var menuPanel: ViewGroup
@@ -329,12 +309,12 @@ class HomeActivity : Activity() {
     private val drillStack = ArrayList<Drill>()
 
     /**
-     * 分页缓存。**必须有上限**：每钻一次剧集/合集就多一份 PageState，
-     * 每份几十到几百条 BaseItem（还带着 MediaStreams 和简介），
-     * 逛一晚上能堆出几十 MB —— 这台电视总共才 1~2GB 内存。
-     * accessOrder = true：常用的留着，先淘汰最久没碰过的。
+     * 分页缓存挂在 [PageStore]（进程级），不是 Activity 实例上。
+     *
+     * 以前是这里的一个字段，Activity 一被系统回收（这台电视 heap 只有 128MB，
+     * 开发者选项里还可能开着"不保留活动"），缓存就跟着没了 —— 从详情页返回时
+     * 整个列表重拉一遍，闪一下"正在加载…"，滚动位置也回到顶部。
      */
-    private val pages = object : LinkedHashMap<String, PageState>(16, 0.75f, true) {}
     private val searchState = PageState()
     private var gridKey: String? = null
 
@@ -356,6 +336,14 @@ class HomeActivity : Activity() {
     private var homeJob: Job? = null
     private var homeToken: Any? = null
     private var barDimmed = false
+
+    /**
+     * 标签条是不是已经让位给内容了（见 [setBarHidden]）。
+     *
+     * 只表示"滚下去了、该让位"，不表示 topBar 的 visibility ——
+     * 隐藏是带动画的，动画结束前 visibility 还是 VISIBLE。
+     */
+    private var barHidden = false
     private var lastBackAt = 0L
 
     private var searchTerm = ""
@@ -423,6 +411,10 @@ class HomeActivity : Activity() {
         //   不还原的话表现就是：在剧集列表里点开一集 → 详情页 → 返回，
         //   直接掉回首页，用户以为自己按错了。
         savedInstanceState?.let { restoreNav(it) }
+        // 分页缓存是进程级的，可能带着上一个（已销毁的）Activity 留下的请求状态：
+        // 那些 Job 跟着旧 scope 一起取消了，但 loading 可能停在半路 ——
+        // 不清掉的话新的 loadPages 会以为"还在加载"直接返回，网格永远是空的
+        PageStore.resetTransient()
 
         setContentView(R.layout.activity_home)
         bindViews()
@@ -692,6 +684,7 @@ class HomeActivity : Activity() {
 
     private fun bindViews() {
         topBar = findViewById(R.id.topBar)
+        content = findViewById(R.id.content)
         tvGreeting = findViewById(R.id.tvGreeting)
         rvTabs = findViewById(R.id.rvTabs)
         menuPanel = findViewById(R.id.menuPanel)
@@ -760,6 +753,7 @@ class HomeActivity : Activity() {
         rvGrid.itemAnimator = null
         rvGrid.setHasFixedSize(true)
         allowScaledOverflow(rvGrid)
+        setupAutoHideBar(rvGrid)
     }
 
     private fun setupSearch() {
@@ -772,6 +766,7 @@ class HomeActivity : Activity() {
         rvSearch.itemAnimator = null
         rvSearch.setHasFixedSize(true)
         allowScaledOverflow(rvSearch)
+        setupAutoHideBar(rvSearch)
 
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
@@ -1153,7 +1148,7 @@ class HomeActivity : Activity() {
         val prefix = "tab:${currentTab.key}:"
         // 光从 map 里摘掉不够，还在跑的请求也得取消 —— 否则它回来时
         // 可能正好撞上同 key 的新状态，把旧排序的列表盖上去
-        pages.keys.filter { it.startsWith(prefix) }.forEach { k -> pages.remove(k)?.job?.cancel() }
+        PageStore.dropWhere { it.startsWith(prefix) }
         gridKey = null
         showCurrentPage()
         focusTab(currentTabIndex)
@@ -1162,7 +1157,7 @@ class HomeActivity : Activity() {
     /** 这个标签当前排序/过滤下，第一页数据是不是已经取过了 */
     private fun hasCachedGrid(tab: TabItem): Boolean {
         if (tab.parentId == null) return false
-        return pages[tabGridKey(tab)]?.items?.isNotEmpty() == true
+        return PageStore.get(tabGridKey(tab))?.items?.isNotEmpty() == true
     }
 
     /** 标签页缓存的 key。gridSpec 和 hasCachedGrid 必须用同一份拼法 */
@@ -1307,6 +1302,15 @@ class HomeActivity : Activity() {
                 (isInside(newFocus, topBar) || isInside(newFocus, menuPanel))
             setBarDim(!inBar)
 
+            // 标签条藏着时，焦点一离开那个列表就把它放回来。
+            // 否则在搜索页上按 ↑ 从结果回到搜索框，上面已经没有任何能聚焦的
+            // 东西了 —— 想回标签条还得先把列表滚回顶上，太绕。
+            if (barHidden && newFocus != null &&
+                !isInside(newFocus, rvGrid) && !isInside(newFocus, rvSearch)
+            ) {
+                setBarHidden(false)
+            }
+
             // 焦点离开标签条（按 ↓ 进了内容区、或者开了设置菜单）就别再等了。
             // 否则用户已经在看海报了，两秒后页面在脚下被换掉，焦点还会被重置 ——
             // 按了 ↓ 却没动、结果画面自己变了，比"没反应"更让人懵。
@@ -1348,8 +1352,107 @@ class HomeActivity : Activity() {
     private fun setBarDim(dim: Boolean) {
         if (barDimmed == dim) return
         barDimmed = dim
+        updateBarAlpha()
+    }
+
+    /**
+     * 标签条的透明度只有这一处写。
+     *
+     * 以前只有"亮/暗"两档，现在多了"藏起来"这一档：藏的时候必须压到 0，
+     * 否则 [setBarHidden] 把 topBar 设成 GONE 之前会先露一下。
+     */
+    private fun updateBarAlpha(duration: Long = 180L) {
         topBar.animate().cancel()
-        topBar.animate().alpha(if (dim) 0.42f else 1f).setDuration(180L).start()
+        val target = when {
+            barHidden -> 0f
+            barDimmed -> 0.42f
+            else -> 1f
+        }
+        if (duration <= 0L) {
+            topBar.alpha = target
+        } else {
+            topBar.animate().alpha(target).setDuration(duration).start()
+        }
+    }
+
+    /**
+     * 浏览时把标签条让位给内容。
+     *
+     * 只把它淡到 0 是不够的：内容区得**真的**拿到那 48dp，才能多显示一行海报。
+     * 但直接改 visibility 会让内容整块往上跳 48dp，看着像画面抖了一下。
+     *
+     * 所以用 translationY 顶着动画，等动画结束再让布局真的让位：
+     * 内容平滑滑上去 → 到位后 topBar 设 GONE、translationY 归零，
+     * 两个动作在同一帧抵消，屏幕上没有任何跳动。反过来（要显示时）先让布局
+     * 把位置还回来，再用 translationY 顶回去，然后滑下来 —— 顺序反了会看到
+     * 内容先跳一下再动。
+     *
+     * 全程不 requestLayout 每帧重排（这台电视每帧重排会掉帧）。
+     */
+    private fun setBarHidden(hidden: Boolean) {
+        if (barHidden == hidden) return
+        barHidden = hidden
+
+        val h = topBar.height
+        // 还没量过（第一帧之前）：没有位置可动画，直接切
+        if (h <= 0) {
+            topBar.visibility = if (hidden) View.GONE else View.VISIBLE
+            updateBarAlpha(0L)
+            return
+        }
+
+        content.animate().cancel()
+        if (hidden) {
+            updateBarAlpha(BAR_ANIM_MS)
+            content.animate()
+                .translationY(-h.toFloat())
+                .setDuration(BAR_ANIM_MS)
+                .withEndAction {
+                    topBar.visibility = View.GONE
+                    content.translationY = 0f
+                }
+                .start()
+        } else {
+            topBar.visibility = View.VISIBLE
+            content.translationY = -h.toFloat()
+            updateBarAlpha(BAR_ANIM_MS)
+            content.animate()
+                .translationY(0f)
+                .setDuration(BAR_ANIM_MS)
+                .start()
+        }
+    }
+
+    /**
+     * 竖直滚动的列表滚出去整整一行之后，把标签条藏起来。
+     *
+     * 只在**第一行整行都看不见**了才藏：这时候内容往上挪 48dp 也不会把用户
+     * 正看着的那张卡顶出屏幕。滚回顶上就还回来 —— 不靠计时器，
+     * 所以不会出现"停手两秒画面自己变一下"。
+     *
+     * 只挂竖直的列表：首页那两排是横向的，滚了也不会有内容被标签条挡住。
+     */
+    private fun setupAutoHideBar(rv: RecyclerView) {
+        rv.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) {
+                if (dy == 0) return
+                // 钻进合集/剧集时这一条是面包屑（‹ 剧名），不能藏：
+                // 老人在一堆海报里，得知道自己是点进了哪一部
+                if (drillStack.isNotEmpty()) {
+                    setBarHidden(false)
+                    return
+                }
+                // 焦点在标签条上时不动它 —— 用户正在挑标签
+                if (topBar.hasFocus()) return
+                val first = (rv.layoutManager as? LinearLayoutManager)
+                    ?.findFirstVisibleItemPosition() ?: return
+                when {
+                    first == RecyclerView.NO_POSITION -> Unit
+                    first == 0 -> setBarHidden(false)
+                    first >= gridSpan -> setBarHidden(true)
+                }
+            }
+        })
     }
 
     // ------------------------------------------------------------ 标签
@@ -1447,6 +1550,11 @@ class HomeActivity : Activity() {
     }
 
     private fun renderCurrentPage() {
+        // 换页时标签条一律先回来：新页面是停在顶上的，没有"滚下去了"这回事。
+        // 不加这一句，从滚到一半的网格切到首页，标签条会一直藏着 ——
+        // 首页是横向的两排，永远不会再触发"滚回顶上"
+        setBarHidden(false)
+
         val drill = drillStack.lastOrNull()
         // 问候语撤了（位置让给"搜索"）。这个 TextView 只在下钻进合集/剧集时
         // 当面包屑用 —— 老人在一堆海报里，得知道自己是点进了哪一部。
@@ -1481,6 +1589,10 @@ class HomeActivity : Activity() {
                         hideSearchIdle()
                     }
                     App.repo.cachedHome()?.let { renderHome(it, keepFocus = true) }
+                        // 缓存没有（开机第一次、或者上次请求失败）：真正把首页显示出来
+                        // 的这一刻才去要数据。loadHome 自己会去重，重复调用无副作用。
+                        // 以前这里什么都不做，等于"切回首页是一片空白，也没有任何提示"。
+                        ?: loadHome(force = false)
                     return
                 }
 
@@ -1526,7 +1638,8 @@ class HomeActivity : Activity() {
 
     private fun showGridPage() {
         val spec = gridSpec() ?: return
-        val st = pageFor(spec.key)
+        // keepKey 传 spec.key：淘汰时不能把刚要用到的这一页扔了
+        val st = PageStore.pageFor(spec.key, spec.key)
         val switched = gridKey != spec.key
         gridKey = spec.key
 
@@ -1548,46 +1661,25 @@ class HomeActivity : Activity() {
             if (switched) rvGrid.scrollToPosition(0)
             showGridStatus(st)
             applyFocus()
+            // 缓存是进程级的，可能停在上一个 Activity 被销毁时的半页数据上：
+            // onCreate 里的 resetTransient 已经把 loading 清掉了，但那一页并没有
+            // 填够（MIN_FILL）。不接着要，列表就永远停在半页 —— 而且不满一屏时
+            // 连"滚到底自动翻页"都不会触发，等于再也不动了。
+            // 只补"没填满"的情况：正常页继续预取只会白费流量。
+            if (!st.done && st.items.size < MIN_FILL) loadGrid(spec, reset = false)
         }
     }
 
     private fun loadMoreGrid() {
         val spec = gridSpec() ?: return
         if (gridKey != spec.key) return
-        val st = pages[spec.key] ?: return
+        val st = PageStore.get(spec.key) ?: return
         if (st.loading || st.done || st.items.isEmpty()) return
         loadGrid(spec, reset = false)
     }
 
-    /** 取（必要时新建）一页的状态，顺手把缓存裁到上限 */
-    private fun pageFor(key: String): PageState {
-        pages[key]?.let { return it }
-        val st = PageState()
-        pages[key] = st
-        trimPages()
-        return st
-    }
-
-    /**
-     * 缓存超上限时淘汰。先扔 drill（一部剧一份，最容易堆），
-     * 正在看的这一页和标签页尽量留着。
-     */
-    private fun trimPages() {
-        if (pages.size <= MAX_PAGES) return
-        for (k in pages.keys.toList()) {
-            if (pages.size <= MAX_PAGES) return
-            if (k == gridKey || !k.startsWith("drill:")) continue
-            pages.remove(k)?.job?.cancel()
-        }
-        for (k in pages.keys.toList()) {
-            if (pages.size <= MAX_PAGES) return
-            if (k == gridKey) continue
-            pages.remove(k)?.job?.cancel()
-        }
-    }
-
     private fun loadGrid(spec: GridSpec, reset: Boolean) {
-        val st = pageFor(spec.key)
+        val st = PageStore.pageFor(spec.key, gridKey)
         loadPages(
             st = st,
             reset = reset,
@@ -1606,7 +1698,7 @@ class HomeActivity : Activity() {
             apply = { added, wasReset ->
                 // 只比 key 不够：refreshAll / 换排序会造一个同 key 的新 PageState，
                 // 旧协程回来时 key 又对上了，会把旧列表盖到新列表上
-                if (gridKey != spec.key || pages[spec.key] !== st) return@loadPages
+                if (gridKey != spec.key || PageStore.get(spec.key) !== st) return@loadPages
                 if (wasReset) gridAdapter.submit(st.items) else gridAdapter.append(added)
                 showGridStatus(st)
                 // 第一页到了：焦点终于能落到卡片上（之前只能先按在网格容器上）
@@ -1866,7 +1958,13 @@ class HomeActivity : Activity() {
         if (homeLoading && !force) return
         homeJob?.cancel()
         homeLoading = true
-        if (!homeShown) showStatus("正在加载…")
+        // 中间那句话是**共享的**一块浮层（首页、网格、搜索都用它），所以只有
+        // "首页正显示着"时，首页的加载才许往上写。
+        //
+        // 不守这一条就会漏成：重建后停在电影页 → onCreate/onResume 都会跑一次
+        // loadHome → 这里写"正在加载…" → 但 renderHome 末尾的清除带 isHomeTab()
+        // 守卫，在电影页上不执行 → 列表明明已经好了，那行字却一直挂在中间。
+        if (!homeShown && isHomeTab()) showStatus("正在加载…")
 
         val token = Any()
         homeToken = token
@@ -1877,7 +1975,8 @@ class HomeActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (homeToken === token) showStatus(friendly(e))
+                // 同上：不在首页就别把首页的错误码写到网格上
+                if (homeToken === token && isHomeTab()) showStatus(friendly(e))
             } finally {
                 // 被 force 顶掉的那次收尾时不能把新的 loading 抹掉
                 if (homeToken === token) homeLoading = false
@@ -2146,6 +2245,9 @@ class HomeActivity : Activity() {
     // ------------------------------------------------------------ 跳转
 
     private fun goLogin() {
+        // 缓存是进程级的，换账号/退登之后必须清掉 —— 否则重新登录会先看到
+        // 上一个账号的片库列表
+        PageStore.clear()
         startActivity(Intent(this, LoginActivity::class.java))
         finish()
     }
@@ -2495,8 +2597,7 @@ class HomeActivity : Activity() {
         val key = "lib:$libId"
         tabSort.remove(key)
         tabFilter.remove(key)
-        pages.keys.filter { it.startsWith("tab:$key:") }
-            .forEach { k -> pages.remove(k)?.job?.cancel() }
+        PageStore.dropWhere { it.startsWith("tab:$key:") }
         if (currentTab.key == key) {
             gridKey = null
             showCurrentPage()
@@ -2505,10 +2606,8 @@ class HomeActivity : Activity() {
     }
 
     /** 改了"显示全部"或设备 id：缓存全部作废，媒体库也重新拉一次 */
-    private fun refreshAll() {        // 旧请求必须真的取消：只 clear() 的话，同 key 的新 PageState 建好后，
-        // 旧协程回来一看 key 又对上了，会把按旧设置取到的列表 submit 进来
-        pages.values.forEach { it.job?.cancel() }
-        pages.clear()
+    private fun refreshAll() {
+        PageStore.clear()
         gridKey = null
         gridAdapter.clear()
         resetSearch()

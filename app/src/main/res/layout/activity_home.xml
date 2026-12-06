@@ -69,13 +69,27 @@
                 android:paddingRight="2dp" />
         </LinearLayout>
 
+        <!--
+          ★ clipChildren 必须是 true，不要改成 false。
+
+          卡片聚焦时会放大 1.06 倍，为此每个列表自己都开了 clipChildren=false
+          （见 HomeActivity.allowScaledOverflow），好让放大的那一圈能画进
+          列表自己的 padding 里 —— 那是专门留的余量。
+
+          但列表**竖直滚动**时，滚出上边的那一行也会照样画出来。列表的顶边
+          就在这个 content 的顶边上，于是那一行直接压到标签条上：实测在
+          「国语剧集」里按几下 ↓，整条标签就被海报盖住了，一个字都看不见。
+
+          所以裁切放在这一层：内容区就是一块画布，越过它的东西一律不画。
+          列表内部的放大余量不受影响（那在列表自己的边界之内）。
+        -->
         <FrameLayout
             android:id="@+id/content"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="8dp"
             android:layout_weight="1"
-            android:clipChildren="false">
+            android:clipChildren="true">
 
             <!-- 首页：继续观看 + 最近添加 -->
             <LinearLayout
