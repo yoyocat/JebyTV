@@ -17,8 +17,6 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_SDK_HOME: ${{ runner.temp }}/android
     steps:
       - name: Checkout full history
         uses: actions/checkout@v4
