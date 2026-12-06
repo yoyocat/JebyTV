@@ -237,3 +237,9 @@ JebyTV/
 ## Credits
 
 This is an independent third-party client and is not affiliated with Emby or Jellyfin. Playback is powered by [Media3](https://developer.android.com/media/media3), [nextlib-media3ext](https://github.com/anilbeesetti/nextlib) and FFmpeg.
+
+The code is released under the **GNU GPL v3.0**; the full text is in [LICENSE](LICENSE). Copyright (C) 2026 yoyo.
+
+That is a constraint rather than a preference: `nextlib-media3ext` is GPL-3.0, and it brings the bundled `libavcodec`, `libavformat` and `libass` binaries with it. GPL-3.0 requires derivative works to ship under the same terms, so the client cannot be MIT or Apache-2.0 on its own.
+
+If you redistribute an APK, ship the corresponding source as well, and keep modified versions under GPL-3.0. The remaining dependencies (AndroidX, Media3, OkHttp, Coil, ZXing) are Apache-2.0 and compatible.

@@ -237,3 +237,9 @@ JebyTV/
 ## 许可与致谢
 
 本项目是第三方独立客户端，与 Emby、Jellyfin 官方无关。播放能力来自 [Media3](https://developer.android.com/media/media3)、[nextlib-media3ext](https://github.com/anilbeesetti/nextlib) 与 FFmpeg。
+
+代码以 **GNU GPL v3.0** 发布，全文见 [LICENSE](LICENSE)。Copyright (C) 2026 yoyo。
+
+选 GPL 不是偏好，是被依赖决定的：`nextlib-media3ext` 是 GPL-3.0，APK 里打包的 `libavcodec`、`libavformat`、`libass` 等原生库由它带入。GPL-3.0 要求衍生作品整体以同一协议发布，所以这个客户端不能单独采用 MIT 或 Apache-2.0。
+
+分发 APK 时请一并提供对应源码；修改后再分发，同样保持 GPL-3.0。其余依赖（AndroidX、Media3、OkHttp、Coil、ZXing）均为 Apache-2.0，与 GPL-3.0 兼容。
