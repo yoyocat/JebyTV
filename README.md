@@ -143,6 +143,25 @@ gradle assembleDebug
 
 ---
 
+## 自动发布
+
+推送 `v*` 标签（例如 `git tag v0.3.0 && git push origin v0.3.0`）会触发 GitHub Actions：安装本地构建同版本的工具链，构建 release 版并跑单元测试，签名后创建 GitHub Release，附上 `JebyTV-<标签>-armeabi-v7a.apk`、`JebyTV-<标签>-arm64-v8a.apk` 和 `SHA256SUMS.txt`。也可以在 Actions 页面手动触发，可填写要发布的已有标签；留空则以当前提交创建一个 `manual-*` 标签。
+
+32 位电视（小米电视 4A）装带 `armeabi-v7a` 的那个 APK。签名只用一把 release keystore：本机放在 `signing/jeby-release.p12`，口令在同目录 `keystore.properties`（整个 `signing/` 都不进版本库）。CI 从四个 Secrets 取同一把钥匙：`SIGNING_KEYSTORE_BASE64`（`base64 -w0 signing/jeby-release.p12` 的结果）、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`；四个缺一个流水线就报错退出，不会退回去用 debug 签名。本机与 CI 同签名，`adb install -r` 才能覆盖安装、不丢设置和登录状态。
+
+> `signing/` 要单独备份。keystore 一旦丢失，电视上已装的版本就再也装不上新包，只能卸载重装。
+
+本机要出可安装的 release 包（不经过 CI）：
+
+```powershell
+. .\toolchain\env.ps1
+gradle assembleRelease -x :app:lintVitalRelease
+```
+
+产物在 `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`，已签名，直接 `adb install -r` 即可。
+
+---
+
 ## 首次使用
 
 1. 在电视上安装 APK 并打开。

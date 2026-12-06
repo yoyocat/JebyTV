@@ -139,6 +139,25 @@ gradle assembleDebug
 
 ---
 
+## Automatic releases
+
+Pushing a `v*` tag (for example `git tag v0.3.0 && git push origin v0.3.0`) triggers GitHub Actions: it installs the same toolchain versions, builds the release variant, runs unit tests, signs the APKs and publishes a GitHub Release with `JebyTV-<tag>-armeabi-v7a.apk`, `JebyTV-<tag>-arm64-v8a.apk` and `SHA256SUMS.txt`. You can also run it manually from the Actions tab, optionally providing an existing tag; leaving it empty creates a `manual-*` tag from the current commit.
+
+The 32-bit Xiaomi TV 4A needs the `armeabi-v7a` APK. There is exactly one release keystore: `signing/jeby-release.p12` locally, with its password in `signing/keystore.properties` (the whole `signing/` directory is gitignored). CI reads the same key from four secrets: `SIGNING_KEYSTORE_BASE64` (output of `base64 -w0 signing/jeby-release.p12`), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`. If any of them is missing the workflow fails instead of falling back to a debug signature. Because local builds and CI share the key, `adb install -r` upgrades in place and keeps settings and login state.
+
+> Back up `signing/`. Lose the keystore and the TV can never install another update—only uninstall and reinstall.
+
+To produce an installable release build locally:
+
+```powershell
+. .\toolchain\env.ps1
+gradle assembleRelease -x :app:lintVitalRelease
+```
+
+The signed APK lands in `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`.
+
+---
+
 ## First run
 
 1. Install and open the APK on the TV.

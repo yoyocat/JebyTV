@@ -1,0 +1,146 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release; leave empty to use the current commit'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_SDK_HOME: ${{ runner.temp }}/android
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Restore release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "$KEYSTORE_BASE64" ] || missing="$missing SIGNING_KEYSTORE_BASE64"
+          [ -n "$STORE_PASSWORD" ] || missing="$missing SIGNING_STORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing SIGNING_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || missing="$missing SIGNING_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/signing/release.p12"
+          mkdir -p "$(dirname "$keystore")"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          {
+            echo "SIGNING_KEYSTORE=$keystore"
+            echo "SIGNING_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build signed release and run unit tests
+        run: |
+          gradle :app:assembleRelease :app:testDebugUnitTest \
+            -x :app:lintVitalAnalyzeRelease -x :app:lintVitalReportRelease -x :app:lintVitalRelease \
+            --console=plain
+
+      - name: Resolve release tag
+        id: release_tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            name="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            name="$GITHUB_REF_NAME"
+          else
+            name="manual-${GITHUB_SHA:0:7}"
+          fi
+          if [[ ! "$name" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Unsupported tag name: $name" >&2
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Collect signed APKs and prepare assets
+        env:
+          TAG: ${{ steps.release_tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for abi in armeabi-v7a arm64-v8a; do
+            src="app/build/outputs/apk/release/app-$abi-release.apk"
+            if [ ! -f "$src" ]; then
+              echo "::error::$src was not produced, the release build is not signed" >&2
+              exit 1
+            fi
+            cp "$src" "release-assets/JebyTV-$TAG-$abi.apk"
+          done
+          cert="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+            "release-assets/JebyTV-$TAG-armeabi-v7a.apk" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          if [ -z "$cert" ]; then
+            echo "::error::apksigner found no signer in the release APK" >&2
+            exit 1
+          fi
+          cd release-assets
+          sha256sum *.apk > SHA256SUMS.txt
+          printf '%s\n' \
+            '小米电视 4A 等 32 位设备请装带 armeabi-v7a 的 APK。' \
+            "APK 用仓库里的 release keystore 签名，证书 SHA-256：$cert" \
+            "Commit: $(git rev-parse --short HEAD)" > notes.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks-${{ steps.release_tag.outputs.name }}
+          path: |
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release_tag.outputs.name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/JebyTV-*.apk release-assets/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" \
+              release-assets/JebyTV-*.apk \
+              release-assets/SHA256SUMS.txt \
+              --title "JebyTV $TAG" \
+              --notes "$(cat release-assets/notes.txt)" \
+              --generate-notes
+          fi

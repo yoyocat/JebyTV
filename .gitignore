@@ -33,6 +33,11 @@ tools/testurls.txt
 tools/*.txt
 tools/*.tmp
 
+# ---- 签名材料（release keystore、口令、导出用的 base64）----
+signing/
+*.jks
+*.p12
+
 # ---- 构建/工具产生的临时文件 ----
 .kotlin/
 .workbuddy-ai/
