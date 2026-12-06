@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  筛选面板。
 
-  一张窗口装四个维度：上面一排是维度名（← → 切换），下面是当前维度的取值。
-  借鉴的是 remby（PC 端）TUI 的做法 —— 它也是"分区 + 左右换分区 + 上下选值"，
-  一屏之内能改完所有条件，不用来回开关窗口。
-
-  维度名那排是**不能聚焦**的：焦点只落在下面的取值列表上，
-  否则遥控器会多出一个焦点区，左右键到底是换维度还是换焦点，用户分不清。
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="640dp"
     android:layout_height="wrap_content"

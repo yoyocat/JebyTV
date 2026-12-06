@@ -4,11 +4,6 @@
     android:layout_height="match_parent"
     android:background="@color/bg">
 
-    <!--
-      注意：这里不能关 clipChildren。海报用的是 centerCrop，drawable 的绘制区域
-      比 ImageView 本身大，靠父容器裁剪才只露出该露的部分；关掉就会糊到文字上。
-      播放按钮放大溢出的问题，只交给它自己那层（下面的纵向 LinearLayout）解决。
-    -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -64,10 +59,6 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="19sp" />
 
-            <!--
-              播放按钮。原来 76dp 高、380dp 宽，占了小半屏 —— 老人一眼看过去
-              只有它，反而不知道下面还能改音轨。缩到一行文字大小。
-            -->
             <TextView
                 android:id="@+id/btnPlay"
                 android:layout_width="wrap_content"
@@ -84,10 +75,6 @@
                 android:textColor="@color/btn_text"
                 android:textSize="22sp" />
 
-            <!--
-              视频 / 音频 / 字幕。默认显示的就是自动挑好的那一条，
-              老人什么都不用动，直接按 OK 播放即可；想换才往下走。
-            -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="44dp"

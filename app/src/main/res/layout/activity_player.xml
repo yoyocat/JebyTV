@@ -11,12 +11,6 @@
         android:layout_height="match_parent"
         app:use_controller="false" />
 
-    <!--
-      缓冲/打开时的转圈圈。
-      必须放在 playerView 之后（层级更高），否则会被 SurfaceView 的"挖洞"盖住看不见。
-      它和 tvHint 不一样：tvHint 是 900ms 就消失的一次性提示，
-      这个是"只要还没出画面就一直转"，黑屏期间老人至少知道机器在干活。
-    -->
     <LinearLayout
         android:id="@+id/loadingPanel"
         android:layout_width="wrap_content"
@@ -97,11 +91,6 @@
                 android:textColor="@color/text_primary"
                 android:textSize="20sp" />
 
-            <!--
-              进度条是能聚焦的：按 OK 打开控制条后焦点直接落在它上面，
-              ← → 只移动指示器不发请求，再按一次 OK 才真的 seekTo。
-              56dp 高度是为了给 24dp 的指示器留出余量、同时让焦点框好看。
-            -->
             <SeekBar
                 android:id="@+id/seekBar"
                 android:layout_width="0dp"

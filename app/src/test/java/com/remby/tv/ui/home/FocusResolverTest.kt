@@ -4,13 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * 焦点落点的判定规则。
- *
- * 这套规则是拿实际踩过的 bug 换来的，所以每条用例都对着一个真实场景：
- * 网格被 hide 掉焦点却还要往上面放、看完的剧集从「继续观看」消失、
- * 从「最近添加」点进去回来却被拽到上面那排。
- */
 class FocusResolverTest {
 
     private class Fake(
@@ -31,7 +24,6 @@ class FocusResolverTest {
 
     @Test
     fun `目标区域不可见就跳过，不往 GONE 的列表上放焦点`() {
-        // 从分集网格退回首页：网格已经 hide 了，目标却还指着网格里那一集
         val scene = Fake(
             items = mapOf(Slot.GRID to listOf("ep4"), Slot.RECENT to listOf("movie")),
             visible = setOf(Slot.RECENT),
@@ -53,8 +45,6 @@ class FocusResolverTest {
 
     @Test
     fun `看完的那集从继续观看消失，就落到最近添加那张卡上`() {
-        // 这是修复"返回首页焦点跑到继续观看第一张"的那个 bug 的核心用例：
-        // 以前的写法是"有继续观看就聚焦第一张"，等于没还原
         val scene = Fake(
             mapOf(
                 Slot.CONTINUE to listOf("other1", "other2"),
@@ -107,7 +97,6 @@ class FocusResolverTest {
 
     @Test
     fun `不可见的区域即使排在前面也不参与兜底`() {
-        // 兜底只能落在"看得见"的区域，否则又会把焦点放到 GONE 的列表上
         val scene = Fake(
             items = mapOf(Slot.CONTINUE to listOf("a"), Slot.RECENT to listOf("b")),
             visible = setOf(Slot.RECENT),

@@ -16,17 +16,6 @@
         android:paddingRight="26dp"
         android:paddingBottom="12dp">
 
-        <!--
-          顶部工具条：分页。内容区拿到焦点时整条淡到 50%，回到工具条再亮起来 ——
-          既不挡内容，也不用担心"藏起来之后焦点掉哪儿去了"。
-
-          原来最左边还有一句"下午好"，占了 260dp —— 这条服务器有 12 个库，
-          标签条本来就不够用。问候语撤掉，位置让给"搜索"（找不到片子的时候
-          正是最需要它的时候，不该藏在最右边）。
-
-          tvGreeting 没删干净：进了合集/剧集里还要靠它显示"‹ 合集名"当面包屑，
-          所以默认 GONE，只有下钻时才出现。
-        -->
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
@@ -48,14 +37,6 @@
                 android:textSize="22sp"
                 android:visibility="gone" />
 
-            <!--
-              分页标签由服务器的媒体库生成，数量不定（这台服务器有 12 个库），
-              一条塞不下，所以用横向列表：焦点移出右边时自己滚过去。
-
-              设置不放在这一行 —— 它不常用，却要占掉一个标签的位置，
-              而且标签条滚动时最后一个标签会画到自己容器外面，压到按钮上。
-              改成焦点在标签条上时按 ↑ 掉下一个菜单（menuPanel），这一行就全留给标签。
-            -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvTabs"
                 android:layout_width="0dp"
@@ -69,20 +50,6 @@
                 android:paddingRight="2dp" />
         </LinearLayout>
 
-        <!--
-          ★ clipChildren 必须是 true，不要改成 false。
-
-          卡片聚焦时会放大 1.06 倍，为此每个列表自己都开了 clipChildren=false
-          （见 HomeActivity.allowScaledOverflow），好让放大的那一圈能画进
-          列表自己的 padding 里 —— 那是专门留的余量。
-
-          但列表**竖直滚动**时，滚出上边的那一行也会照样画出来。列表的顶边
-          就在这个 content 的顶边上，于是那一行直接压到标签条上：实测在
-          「国语剧集」里按几下 ↓，整条标签就被海报盖住了，一个字都看不见。
-
-          所以裁切放在这一层：内容区就是一块画布，越过它的东西一律不画。
-          列表内部的放大余量不受影响（那在列表自己的边界之内）。
-        -->
         <FrameLayout
             android:id="@+id/content"
             android:layout_width="match_parent"
@@ -91,7 +58,6 @@
             android:layout_weight="1"
             android:clipChildren="true">
 
-            <!-- 首页：继续观看 + 最近添加 -->
             <LinearLayout
                 android:id="@+id/pageHome"
                 android:layout_width="match_parent"
@@ -109,14 +75,6 @@
                     android:textColor="@color/text_primary"
                     android:textSize="20sp" />
 
-                <!--
-                  10dp 内边距是给"聚焦放大"留的余量：卡片放大 1.05 倍会向四周各溢出约 5dp，
-                  clipToPadding=false 让子项能画进这块余量，第一张卡片的边框才不会被裁掉。
-
-                  高度用 wrap_content，不用权重：「继续观看」的卡片高度是固定的
-                  （缩略图 118dp + 一行标题），它要多少给多少，
-                  剩下的全归下面的「最近添加」—— 那边是两行标题，最容易被挤掉。
-                -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvContinue"
                     android:layout_width="match_parent"
@@ -139,7 +97,6 @@
                     android:textColor="@color/text_primary"
                     android:textSize="20sp" />
 
-                <!-- 剩下的高度全给它：卡片是两行标题，比上面那行高 -->
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvRecent"
                     android:layout_width="match_parent"
@@ -154,7 +111,6 @@
                     android:paddingBottom="6dp" />
             </LinearLayout>
 
-            <!-- 电影 / 剧集 / 动漫 共用这一个网格 -->
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvGrid"
                 android:layout_width="match_parent"
@@ -168,7 +124,6 @@
                 android:paddingBottom="8dp"
                 android:visibility="gone" />
 
-            <!-- 搜索 -->
             <LinearLayout
                 android:id="@+id/pageSearch"
                 android:layout_width="match_parent"
@@ -176,13 +131,6 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!--
-                  focusable 默认是 false，由 HomeActivity.syncSearchBoxFocusable() 在
-                  运行时决定什么时候打开。原因：它是搜索页里第一个可聚焦的 View，
-                  而系统在窗口第一次布局时会把焦点塞给第一个可聚焦的 View ——
-                  "搜完点开一部片、返回"回来焦点就停在输入框、键盘跟着弹。
-                  让它默认没资格接，比事后抢回来可靠。
-                -->
                 <EditText
                     android:id="@+id/etSearch"
                     android:layout_width="match_parent"
@@ -202,10 +150,6 @@
                     android:textColorHint="@color/text_dim"
                     android:textSize="22sp" />
 
-                <!--
-                  服务端的 SearchTerm 只给 20 条（Limit / StartIndex 都改不了），
-                  结果正好满 20 条时提示一句，否则老人会以为"就这么多了"。
-                -->
                 <TextView
                     android:id="@+id/tvSearchHint"
                     android:layout_width="wrap_content"
@@ -232,10 +176,6 @@
                     android:paddingBottom="8dp" />
             </LinearLayout>
 
-            <!--
-              搜索页还没输入时的提示 + 手机扫码入口。
-              和 tvStatus 二选一显示（都居中，同时开会叠在一起）。
-            -->
             <LinearLayout
                 android:id="@+id/searchIdle"
                 android:layout_width="wrap_content"
@@ -324,11 +264,6 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!--
-      顶栏下拉菜单。焦点在标签条上时按 ↑ 掉下来，里面放不常用的东西（现在只有设置）。
-      放在根 FrameLayout 的最后一个，所以画在最上层；背景必须是不透明的，
-      否则下面的标签会透上来（之前设置按钮半透明就是这个下场）。
-    -->
     <LinearLayout
         android:id="@+id/menuPanel"
         android:layout_width="wrap_content"
@@ -341,10 +276,6 @@
         android:padding="8dp"
         android:visibility="gone">
 
-        <!--
-          排序 / 过滤只在媒体库标签上出现（首页、搜索页没有"列表"可排）。
-          默认 GONE，showTopMenu 里按当前标签决定显示不显示。
-        -->
         <TextView
             android:id="@+id/miSort"
             android:layout_width="200dp"

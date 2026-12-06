@@ -5,12 +5,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * 多选筛选的参数拼接和持久化。
- *
- * 这里的分隔符是**实测出来的**，不是猜的 —— 写反了不报错，只是"筛完一条都没有"，
- * 所以钉成测试，改坏了能立刻发现。
- */
 class LibraryFilterTest {
 
     @Test
@@ -60,8 +54,6 @@ class LibraryFilterTest {
 
     @Test
     fun `年份、类型、语言三个维度同时生效`() {
-        // 面板对这几个参数是"与"的关系，实测 2022 + 喜剧 + 中文 = 10 条
-        // （单独：喜剧 6377、中文 1797、2022 年 2190）
         val p = LibraryFilter(genres = setOf("喜剧"), year = 2022, languages = setOf("chi")).params()
         assertEquals("喜剧", p["Genres"])
         assertEquals("chi", p["AudioLanguages"])

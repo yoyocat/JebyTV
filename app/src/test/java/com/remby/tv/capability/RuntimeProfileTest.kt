@@ -51,13 +51,11 @@ class RuntimeProfileTest {
             },
         )
 
-        // 档位决策只该用 api/abi/heap，不能顺手把编解码器也枚举了
         RuntimeProfile.decide(caps)
         assertEquals(0, called)
 
         assertEquals(2, caps.videoCodecs.size)
         assertEquals(1, caps.audioCodecs.size)
-        // 第二次读走缓存，不再重新枚举
         assertEquals(2, caps.videoCodecs.size)
         assertEquals(1, called)
     }

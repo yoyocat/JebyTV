@@ -50,7 +50,6 @@ class LoginActivity : Activity() {
     private lateinit var ivQr: ImageView
     private lateinit var tvQrUrl: TextView
 
-    /** 手机扫码那条路：电视上起个小服务，等手机把账号发过来 */
     private val bridge = LanBridge()
     private var qrJob: Job? = null
     private var busy = false
@@ -71,7 +70,6 @@ class LoginActivity : Activity() {
         etServer.setText(App.session.server)
         etUser.setText(App.session.userName.orEmpty())
 
-        // 电视上聚焦输入框不会自动弹键盘，必须显式要一次
         etServer.autoIme()
         etUser.autoIme()
         etPass.autoIme()
@@ -83,7 +81,6 @@ class LoginActivity : Activity() {
             true
         }
 
-        // 服务器地址空着 = 第一次用，焦点给第一格；否则直接跳到密码
         when {
             App.session.server.isEmpty() -> etServer.requestFocus()
             etPass.text.isEmpty() && etUser.text.isNotEmpty() -> etPass.requestFocus()
@@ -99,17 +96,13 @@ class LoginActivity : Activity() {
     }
 
     override fun onPause() {
-        // 离开这个页面就把服务关掉，别让它在后台一直开着
         qrJob?.cancel()
         bridge.stop()
         super.onPause()
     }
 
-    // ------------------------------------------------------------ 手机扫码
-
     private fun setupQrBridge() {
         bridge.onSubmit = { form ->
-            // ★ 回调在后台线程，改 UI 必须切回来
             runOnUiThread {
                 val s = form["server"].orEmpty().trim()
                 val u = form["user"].orEmpty().trim()
@@ -120,11 +113,8 @@ class LoginActivity : Activity() {
                 if (p.isNotEmpty()) etPass.setText(p)
 
                 if (busy) {
-                    // 电视这边正在登录，手机上又发了一次，忽略就好
                     setStatus("正在登录…")
                 } else {
-                    // 二维码不藏起来：密码错了还要能再扫一次，
-                    // 而且藏掉之后左边表单会突然变宽，看着像界面跳了一下
                     toast("手机上填的账号已同步，正在登录")
                     doLogin()
                 }
@@ -133,8 +123,6 @@ class LoginActivity : Activity() {
     }
 
     private fun startQr() {
-        // 起服务要枚举网卡（NetworkInterface 是慢调用），生成二维码要跑一遍编码，
-        // 都别压在主线程 —— 登录页是冷启动第一屏，这里顿一下最明显
         val prefill = normalizeServer(etServer.text.toString())
         val size = dp(196)
         qrJob?.cancel()
@@ -144,7 +132,6 @@ class LoginActivity : Activity() {
                     if (bridge.start(LanBridge.Mode.LOGIN, prefillServer = prefill)) bridge.url else null
                 }
             } catch (e: CancellationException) {
-                // 取消时 start() 可能已经把端口打开了，补一刀
                 bridge.stop()
                 throw e
             }
@@ -155,7 +142,6 @@ class LoginActivity : Activity() {
                 null
             }
             if (bmp == null) {
-                // 拿不到内网 IP（没连网 / 只有虚拟网卡）就整块藏掉，表单自己会变宽
                 qrBlock.hide()
                 return@launch
             }
@@ -204,8 +190,6 @@ class LoginActivity : Activity() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    // 先用这次输入的服务端地址探测方言，不能复用 Repo 里可能过期的 adapter。
-                    // 探测失败会回退 Emby，不会把用户卡在登录页。
                     val deviceId = App.session.deviceId
                     val kind = MediaServerFactory.detectKind(
                         baseUrl = server,
@@ -224,7 +208,6 @@ class LoginActivity : Activity() {
                     if (token.isNullOrEmpty() || uid.isNullOrEmpty()) {
                         throw IllegalStateException("服务器没有返回登录凭证")
                     }
-                    // 顺手验证一下设备是否在白名单里（失败的账号密码是对的，但设备没授权）
                     var deviceNote: String? = null
                     runCatching { api.resume(uid, 1) }.onFailure { e ->
                         if (e is EmbyException && e.isDeviceRejected) deviceNote = e.message
@@ -237,8 +220,6 @@ class LoginActivity : Activity() {
                 App.repo.invalidate()
 
                 if (deviceNote != null) {
-                    // 登录本身没问题，但设备没开通。先把 ID 亮出来 —— 老人找不到设置里的那一项，
-                    // 让他照着屏幕念给服务商听就行
                     setStatus("$deviceNote\n设备 ID：${App.session.deviceId}")
                     btnLogin.postDelayed({ goHome() }, 1600L)
                 } else {

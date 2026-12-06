@@ -35,11 +35,6 @@ data class Media3Config(
     val token: String?,
 )
 
-/**
- * Media3 + FFmpeg 扩展引擎。
- *
- * 行为从 PlayerActivity 原样迁出：硬解优先，必要时全 FFmpeg。
- */
 class Media3Engine(
     context: Context,
     config: Media3Config,
@@ -107,8 +102,6 @@ class Media3Engine(
                     }
                 }
             val dsFactory = DefaultDataSource.Factory(context, okFactory)
-            // 缓冲档位打出来：这一版改过"什么时候加缓冲"的判据，
-            // 出问题时一眼能看出用的是 20s/45s 还是加大过的档。
             Log.i(
                 TAG,
                 "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms soft=${config.softwareOnly}",

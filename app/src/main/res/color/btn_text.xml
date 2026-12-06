@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 焦点在按钮上时背景变成亮黄色，文字必须变深色，否则看不清 -->
     <item android:state_focused="true" android:color="#FF141414" />
     <item android:state_pressed="true" android:color="#FF141414" />
     <item android:color="@color/text_primary" />

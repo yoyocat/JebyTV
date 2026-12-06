@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  筛选面板里的一行取值。
-  聚焦：黄底黑字（和顶栏标签一致，一眼看出"现在停在这一行"）。
-  选中（已经是当前值）：左侧留一个 ●，底色压暗一点。
--->
+
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">

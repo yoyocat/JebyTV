@@ -3,12 +3,6 @@ package com.remby.tv.api.server
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.MediaSource
 
-/**
- * Jellyfin 服务端实现。
- *
- * Jellyfin 与 Emby 在认证、浏览、进度回报上高度兼容，
- * 因此先委托给 [EmbyAdapter]，只覆盖服务端画像和直链构造。
- */
 class JellyfinAdapter private constructor(
     private val emby: EmbyAdapter,
 ) : MediaServer by emby {
@@ -52,8 +46,6 @@ class JellyfinAdapter private constructor(
         playSessionId: String?,
         token: String?,
     ): String {
-        // 容器未知时不要瞎填 .mkv：Jellyfin 支持不带扩展名的 static 流，
-        // 填错扩展名会让 Content-Type 和真实容器对不上，ExoPlayer 直接解不出来
         val ext = container?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val sb = StringBuilder(baseUrl)
         sb.append("/Videos/").append(itemId).append("/stream")
@@ -66,13 +58,10 @@ class JellyfinAdapter private constructor(
         return sb.toString()
     }
 
-    /** Jellyfin 的图片 tag 是可选的；有就带上，没有也照样出图。 */
     override fun posterUrl(item: BaseItem, maxHeight: Int): String? {
         if (item.id.isEmpty()) return null
         val ownTag = item.imageTags?.get("Primary")
         val seriesId = item.seriesId
-        // 有自带海报就用自带的；没有但属于剧集时退到剧集海报。
-        // Jellyfin 允许 tag 为空，所以这里不再因为缺 tag 直接返回 null。
         if (!ownTag.isNullOrEmpty() || seriesId.isNullOrEmpty()) {
             return imageUrl(item.id, "Primary", null, ownTag, maxHeight = maxHeight)
         }

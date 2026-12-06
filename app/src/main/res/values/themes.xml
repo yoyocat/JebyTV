@@ -8,7 +8,6 @@
         <item name="android:windowActionBar">false</item>
     </style>
 
-    <!-- 顶部分页标签 -->
     <style name="TabText">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">40dp</item>
@@ -23,10 +22,6 @@
         <item name="android:textSize">19sp</item>
     </style>
 
-    <!--
-      详情页的"视频 / 音频 / 字幕"选择器。
-      一行一个，文字是"标签：当前选中的那条"，选中就是自动挑好的结果。
-    -->
     <style name="PickChip">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">match_parent</item>
@@ -42,10 +37,7 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textSize">17sp</item>
     </style>
-    <!--
-      筛选面板顶上的维度名（观看 / 类型 / 年份 / 语言）。
-      不能聚焦，只用来显示"现在在哪一维、这一维选的是什么"。
-    -->
+
     <style name="FilterTab">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">match_parent</item>
@@ -59,7 +51,6 @@
         <item name="android:textSize">17sp</item>
     </style>
 
-    <!-- 筛选面板里的一行取值 -->
     <style name="FilterValue">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">48dp</item>

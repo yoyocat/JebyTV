@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  详情页的选择器底色。
-  聚焦时只换描边不换底色：底色一变文字颜色就得跟着变，
-  而这里三块并排，只有一块变黄会很跳。
--->
+
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">

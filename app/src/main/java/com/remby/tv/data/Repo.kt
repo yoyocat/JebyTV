@@ -11,30 +11,17 @@ import com.remby.tv.api.model.UserData
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-/**
- * 业务数据入口。Session 变了（换服务器 / 换设备 id / 重新登录）就重建 client。
- *
- * 首页数据在这里做内存缓存：从详情页/播放器返回时直接复用，不再重新请求。
- * 老人按返回看到列表"刷一下"会以为按错了，而且重新加载会丢焦点。
- */
 class Repo(private val session: Session) {
 
     private companion object {
         const val TAG = "RembyTV"
     }
 
-    /**
-     * 下面这些缓存都是"IO 线程写、主线程读"，必须 @Volatile。
-     * 少了它 JVM 没有可见性保证，主线程可能一直看到旧的 null，表现为
-     * "首页明明加载过却还是空白"这种偶发问题。
-     */
     @Volatile
     private var cached: MediaServer? = null
 
     private fun ensure(): MediaServer = synchronized(this) {
         val c = cached
-        // serverKind 也要进 key：同一个地址从 Jellyfin 换成 Emby 时，
-        // token/deviceId 可能完全一样，漏了它就会继续用旧 adapter
         if (c != null && c.token == session.token &&
             c.baseUrl == session.server &&
             c.deviceId == session.deviceId &&
@@ -55,25 +42,20 @@ class Repo(private val session: Session) {
         adapter
     }
 
-    /** 上层统一通过这里访问服务端，不再依赖具体 Emby 实现 */
     val server: MediaServer get() = ensure()
 
     fun invalidate() = synchronized(this) {
         cached = null
         homeCache = null
         homeAt = 0L
-        // 链路探测结果是针对上一台服务器的，不能带到新会话里
         App.clearLink()
     }
-
-    // ------------------------------------------------------------ 首页
 
     data class HomeData(
         val resume: List<BaseItem>,
         val recent: List<BaseItem>,
     )
 
-    /** 缓存多久算过期。正常在首页和详情之间来回，远到不了这个时间 */
     private val homeTtlMs = 30 * 60_000L
 
     @Volatile
@@ -91,7 +73,6 @@ class Repo(private val session: Session) {
         val uid = session.userId ?: return HomeData(emptyList(), emptyList())
         val api = server
 
-        // 两个请求并行发：面板 RTT 205ms，串着发首屏就白多等一个来回
         val (resumeResult, recentResult) = coroutineScope {
             val r = async { runCatching { api.resume(uid, 12) } }
             val l = async { runCatching { api.latest(uid, 60) } }
@@ -102,13 +83,6 @@ class Repo(private val session: Session) {
             emptyList()
         }
 
-        // 「最近添加」失败不能直接把整排清空。
-        // 以前是 `if (resume.isEmpty()) throw else emptyList()` —— 继续观看能取到，
-        // 就说明网络是通的，这时候「最近添加」单独失败会让首页下半屏一片空白，
-        // 而且没有任何提示。三级兜底：
-        //   1. /Items/Latest（服务端专门的接口，最准）
-        //   2. 普通列表按 DateCreated 倒序（同一份数据，走另一条服务端代码路径）
-        //   3. 上一次缓存里的内容（宁可看旧的，也不给用户看空白）
         val recent = recentResult.getOrElse { e ->
             android.util.Log.w(TAG, "loadHome latest 失败: ${e.javaClass.simpleName}: ${e.message}")
             val fallback = runCatching {
@@ -151,13 +125,6 @@ class Repo(private val session: Session) {
         return data
     }
 
-    /**
-     * 播放器退出时把进度写进缓存，首页那张卡的进度条立刻就是新的，
-     * 但不用重新请求，也不会重排列表、不会丢焦点。
-     *
-     * 看到 95% 以上就当看完了，直接从"继续观看"里摘掉 ——
-     * 老人不会自己去找哪里"标记已看"，留着只会让他以为没看成。
-     */
     fun applyLocalProgress(itemId: String, positionTicks: Long) {
         val c = homeCache ?: return
         val idx = c.resume.indexOfFirst { it.id == itemId }
@@ -183,14 +150,6 @@ class Repo(private val session: Session) {
         return server.item(uid, itemId)
     }
 
-    // ------------------------------------------------------------ 媒体库 / 分类
-
-    /**
-     * 媒体库列表。顶部那排标签就是它生成的，不是写死的。
-     *
-     * 先给内存/本地缓存（开机能立刻画出来），再在后台刷一次 ——
-     * 服务商加了新库，重启应用就能看到。
-     */
     @Volatile
     private var libCache: List<BaseItem>? = null
 
@@ -219,7 +178,6 @@ class Repo(private val session: Session) {
         if (!force) cachedLibraries()?.let { return it }
         val uid = session.userId ?: return emptyList()
         val all = server.views(uid)
-        // 音乐 / 电子书 / 照片这些这台电视放不了，别占着标签
         val list = all.filter { playableCollection(it.collectionType) }
         libCache = list
         session.librariesRaw = list.joinToString("\n") { "${it.id}\t${it.name}\t${it.collectionType ?: ""}" }
@@ -231,12 +189,6 @@ class Repo(private val session: Session) {
         else -> true
     }
 
-    /**
-     * 浏览一个媒体库 / 一个合集。返回服务端原始结果（含 TotalRecordCount）。
-     *
-     * 是否过滤"可能播不了"的条目交给调用方：过滤会让每页实际条数变少，
-     * 分页游标必须按**服务端返回的条数**推进，不能按过滤后的条数。
-     */
     suspend fun browse(
         parentId: String?,
         includeTypes: String,
@@ -261,13 +213,9 @@ class Repo(private val session: Session) {
         )
     }
 
-    /** 这个媒体库里有哪些类型。用来填"筛选 → 类型"那张表。 */
     suspend fun genres(parentId: String): List<String> {
         val uid = session.userId ?: return emptyList()
         val raw = server.genres(uid, parentId)
-        // 这个库的类型是混着标的：中文 22 个（动作/喜剧/…）+ 零星几个英文残留
-        // （Action / Crime / Adventure，每个只有一两条片子）。中文排前面，
-        // 老人不用先翻过一堆看不懂的英文才找到"喜剧"。
         return raw.sortedWith(
             compareBy<String> { g -> if (g.any { it.code in 0x4E00..0x9FFF }) 0 else 1 }
                 .thenBy { it },

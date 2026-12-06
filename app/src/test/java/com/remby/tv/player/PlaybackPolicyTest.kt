@@ -40,14 +40,11 @@ class PlaybackPolicyTest {
 
     @Test
     fun `soft decode retry is skipped for failures it cannot fix`() {
-        // 换软解救不了这几类：容器解不开、音频输出拿不下、片源本身坏了
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.MIME_UNSUPPORTED))
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.AUDIO_SINK))
         assertTrue(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.SOURCE))
 
-        // 网络问题恰恰要靠"重建播放器再拉一次"来恢复，不能跳
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.NETWORK))
-        // 硬解这条管线挂了才是软解该出场的时候
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.RENDERER))
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.UNKNOWN))
     }
@@ -58,7 +55,6 @@ class PlaybackPolicyTest {
         val format = FailureClassifier.userMessage(FailureKind.MIME_UNSUPPORTED)
         val unknown = FailureClassifier.userMessage(FailureKind.UNKNOWN)
 
-        // 网络问题是"再试一次"，格式问题是"换一部"，两者不能混
         assertTrue(network.contains("网络"))
         assertTrue(format.contains("格式"))
         assertTrue(unknown.contains("换一部"))

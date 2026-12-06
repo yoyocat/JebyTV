@@ -1,6 +1,5 @@
 package com.remby.tv.api.server
 
-import android.util.Log
 import com.remby.tv.api.EmbyClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,14 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/**
- * 服务端方言探测与适配器创建。
- *
- * 探测失败一律回退 Emby，避免把用户卡在启动阶段。
- */
 object MediaServerFactory {
-
-    private const val TAG = "RembyTV"
 
     suspend fun detectKind(
         baseUrl: String,
@@ -47,7 +39,6 @@ object MediaServerFactory {
                 product
             }
         }.getOrNull().let { product ->
-            Log.i(TAG, "server product=${product ?: "unknown"}")
             if (product?.contains("jellyfin", true) == true) {
                 ServerProfile.Kind.JELLYFIN
             } else {

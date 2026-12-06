@@ -7,17 +7,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.R
 
-/**
- * 顶部的一个标签。
- *
- * 标签内容来自服务器的媒体库列表（`/Users/{id}/Views`），不是写死的：
- * 服务商加一个库，重启应用就能多一个标签。
- *
- * @param key     唯一标识，用来记住"当前在哪一页"
- * @param label   显示的文字
- * @param parentId 媒体库 id；首页 / 搜索为 null
- * @param types   这个库里该取什么类型（movies → Movie，tvshows → Series）
- */
 data class TabItem(
     val key: String,
     val label: String,

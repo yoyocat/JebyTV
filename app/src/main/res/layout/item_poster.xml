@@ -1,11 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  首页海报卡（最近添加用）。
 
-  尺寸和 activity_home 里那两行的权重是绑在一起的：
-  「继续观看」用 wrap_content 吃掉自己需要的高度，剩下的才归「最近添加」。
-  所以这张卡每长高 1dp，标题的第二行就可能被挤掉 —— 改这里要回去算一遍总高度。
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"

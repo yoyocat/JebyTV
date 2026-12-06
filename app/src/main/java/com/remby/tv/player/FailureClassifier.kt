@@ -11,7 +11,6 @@ enum class FailureKind {
     UNKNOWN,
 }
 
-/** 把 Media3 错误码收敛成可解释、可统计的类别 */
 object FailureClassifier {
 
     fun classify(error: PlaybackException): FailureKind = when (error.errorCode) {
@@ -36,12 +35,6 @@ object FailureClassifier {
         else -> FailureKind.UNKNOWN
     }
 
-    /**
-     * 给用户看的一句话。
-     *
-     * 老人不需要知道 renderer 和 MIME 的区别，但"网络不好"和
-     * "这台电视放不了这个格式"必须分开 —— 前者他会重试，后者他该换片。
-     */
     fun userMessage(kind: FailureKind): String = when (kind) {
         FailureKind.NETWORK -> "网络不太好\n检查一下网络再试吧"
         FailureKind.RENDERER,

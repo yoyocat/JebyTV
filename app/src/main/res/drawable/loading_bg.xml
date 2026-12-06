@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  缓冲时转圈圈用的底衬。
-  半透明黑 + 细描边：压在亮画面上也能看清，压在黑底上也不会显得空。
--->
+
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#D9000000" />

@@ -3,12 +3,6 @@ package com.remby.tv.data
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/**
- * 标签顺序的整理规则。
- *
- * 重点不是"排过序的能排对"，而是**没排过 / 后来新加的库**怎么处理：
- * 服务端加一个库就把用户排好的顺序打乱，这种问题现场很难解释清楚。
- */
 class TabOrderTest {
 
     @Test

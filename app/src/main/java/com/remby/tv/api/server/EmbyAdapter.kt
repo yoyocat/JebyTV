@@ -8,12 +8,6 @@ import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.PlaybackInfo
 import com.remby.tv.api.model.QueryResult
 
-/**
- * Emby 服务端实现。
- *
- * 这一版只做包裹，不改写任何既有行为：所有调用都原样转给 [EmbyApi] / [EmbyClient]。
- * 服务端方言差异将来收拢在这里，上层只依赖 [MediaServer]。
- */
 class EmbyAdapter(
     baseUrl: String,
     token: String? = null,

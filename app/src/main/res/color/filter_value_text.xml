@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 筛选面板取值的字色：聚焦是黄底，字必须转黑，否则看不清 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true" android:color="#FF141414" />
     <item android:state_activated="true" android:color="@color/accent" />

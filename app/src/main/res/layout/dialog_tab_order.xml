@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  顶部标签的排序面板。
 
-  和筛选面板一样只有一个窗口：一列库名，← → 直接换位置，不用"选中再移动"两步。
-  电视上没有拖拽，左右键是唯一顺手的"挪一格"。
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="560dp"
     android:layout_height="wrap_content"

@@ -1,0 +1,469 @@
+# RembyTV 设计笔记
+
+代码里不写注释（见 `AGENTS.md`）。所有"为什么这么做"记在这里。
+
+新增决定时按主题追加到对应章节，不要按时间堆在末尾。
+
+---
+
+## 0. 约束前提
+
+所有设计都是围着这几条硬约束转的，改之前先确认它们还成立：
+
+| 项 | 值 |
+|---|---|
+| 设备 | 小米电视 4A，Amlogic S905，Android 6.0.1 |
+| ABI | 32 位（`armeabi-v7a`），64 位包只给新设备 |
+| 堆 | 128MB（应用开了 `largeHeap`，但系统总内存只有 1.67GB） |
+| 面板 | 1080p |
+| 网络 | 服务端在海外（Cloudflare），RTT 实测 205ms |
+| 用户 | 家里老人。**不做任何选择，按一个键就能看** |
+
+最后一条是产品原则，不是修辞：任何"请选择片源 / 解码方式 / 音轨"的对话框都算设计失败。
+
+---
+
+## 1. 播放
+
+### 1.1 有界降级
+
+一次播放尝试是 `(sourceIndex, softLevel)`。降级序列由 `PlaybackPolicy` 生成，**长度有限、必然终止**：
+
+1. `AUTO`（硬解优先）
+2. 失败一次 → 整体切 FFmpeg 软解
+3. 再失败 → 换下一个片源
+4. 所有片源都不行 → 明确告诉用户"换一部吧"
+
+`shouldSkipSoftDecode` 只对三类失败跳过软解重试：`MIME_UNSUPPORTED`（容器都解不开，软解一样）、`AUDIO_SINK`（音频输出拿不下，换视频解码器没用）、`SOURCE`（片源本身坏了）。
+
+**`NETWORK` 不跳过** —— 那正是"保位重载"该出场的时候，重建播放器往往就恢复了。
+
+看门狗第一轮（30s 没出画）是唯一一次"重建播放器"的机会，之后只更新提示文字。连续 `MAX_WATCHDOG_ROUNDS` 轮还没出画就明确失败，不能让转圈永远转下去。
+
+### 1.2 选源打分
+
+`SourcePicker.score()` 的扣分顺序（方案第 5 节）：编码 → 分辨率 → 位深 → 音轨 → 码率。全部来自实测：
+
+- 片库构成：21% DTS、25% HEVC 10bit、12% 4K
+- S905 硬解上限：h264 / hevc 8~10bit / mpeg2
+- 带宽天花板 20.3Mbps，超过 12Mbps 开始扣分
+
+**分辨率按等效高度算，不能直接看 `height`。** 宽银幕片源上下裁过黑边：`3840×1776` 会被判成 1080p、`1920×888` 被判成 720p，用户看到的版本名整整错一档 —— 选"1080p"实际拿到 4K。规则是比 16:9 更宽的按宽度折算回 16:9，4:3 和竖屏原样用 height。
+
+**音轨打分要按"真正会被播放的那条"算，不是第一条。** 007 那批片子是 English DTS-HD 打头、Chinese AC3 在后，按第一条算会把一部能硬解 AC3 的片子误判成"要软解 DTS-HD"。
+
+### 1.3 链路测速：这条路走不通
+
+`App.linkMbps` **恒为 null**，没有任何地方写它。试过两条路，都不成立：
+
+1. **HTTP Range 探测** —— 探测连接和播放抢带宽。同一台服务器同一个文件六次报 1.2 / 2.4 / 3.4 / 6.3 / 31.3 / 40.9 Mbps。改成时间窗后更糟：`bytes=4220 transfer=3761ms` → 0.0 Mbps。
+2. **播放器的 `DefaultBandwidthMeter`** —— 播放器缓冲填满就停手，读数被当前片源码率卡住。1080p 播放时报 2.4 Mbps，同一时刻 wlan0 逐秒采样是 26~46 Mbps。
+
+把它当容量用会立刻出事：选源上限被压成"当前这条流的码率"（越选越低，自我强化）；`lowBandwidth`（<8Mbps）永远成立，缓冲被砍一半反而更容易卡。
+
+结论：**这条链路上量不到真实容量，宁可不量。** 选源一律走预设里的固定上限（12Mbps / 流畅优先 8Mbps）。
+
+保留 `linkMbps` 这个接缝，是为了将来有办法在**空闲时**量一次（比如进详情页前静默测一段，不并发播放）。真要有那个数了，再打开 `SourcePolicy.useLinkProbe`。
+
+顺带一条方法论：**一个指标的含义没定清楚之前，不要接进决策链。** 先接日志，观察几轮再谈策略。
+
+### 1.4 缓冲用"真的卡过"这个事实
+
+`rebufferSeen` = 已经出画之后又退回 `STATE_BUFFERING`。这是唯一可信的"跟不上"证据 —— 是已发生的事实，不是估计。
+
+下次 `buildEngine` 加 10s/15s，上限 30s/60s。**只加不减**：卡过一次就说明这台机器在这个片源上需要更大余量，退回小缓冲只会重复卡。
+
+### 1.5 释放超时不是崩溃
+
+Media3 在 `release()` / detach surface 等不到播放线程退出时**不往外抛异常**，而是 `ExoPlaybackException.createForUnexpected(ExoTimeoutException, ...)` 发给每个 `onPlayerError`。日志里看着像"未捕获异常"，其实是回调。
+
+预算不是 5 秒：`ExoPlayer.Builder.DEFAULT_RELEASE_TIMEOUT_MS = 500`。实测卡住的是 AAC 解码器（`OMX.google.aac.decoder`，跑在 mediaserver 里）的 `native_release`，不是 4K 视频解码器。1080p H.264 退出 311ms 不超时，4K HEVC 超 500ms。
+
+所以这**不是 bug**，是 500ms 预算 vs 这台机器 0.3~0.6s 的拆解码器耗时。唯一真正的错误是把它当播放失败去降级重启（退出播放器时能把播放又拉起来）。
+
+三处防御，缺一不可：
+
+1. `releasePlayer()` 先把 `engine` 置空再 `stop()/close()`
+2. `onPlayerError` 里 `if (engine !== newEngine) return`
+3. `PlaybackException.isTeardownTimeout()` 认 `TIMEOUT_OPERATION_RELEASE` / `TIMEOUT_OPERATION_DETACH_SURFACE`，直接 return。真正的 IO 超时是 2001/2002，不会误伤
+
+**没去调大 `setReleaseTimeoutMs`** —— 调大只会让退出时主线程多冻一会儿，"提前返回 + 忽略回调"是更好的取舍。
+
+### 1.6 进度必须由 ticker 记
+
+`currentPosition` 在播放线程卡死或被释放时返回 0。`startSource()` 里现取一次的话，`if (>0)` 不成立 → 沿用片头位置。实测丢过 11 分钟进度。
+
+所以 `uiTicker` 每 500ms `rememberPosition()`，只采信 `STATE_READY`。`reportStopped()` 同样 `takeIf { it > 0 } ?: resumeMs`。往回拖时位置会变小，所以**不做"只增不减"**。
+
+### 1.7 遥控器语义（用户定的，别改）
+
+| 状态 | 键 | 行为 |
+|---|---|---|
+| 控制条隐藏 | OK | 暂停 / 继续（最常用，不该被别的事占掉） |
+| | ↓ / ↑ | 弹出控制条 |
+| | ← → | 立即跳 10 秒（一次请求，掐得准） |
+| 控制条显示 + 进度条聚焦 | ← → | 只移动指示器，不发请求 |
+| | OK | 确认跳转 |
+| | 返回 | 取消这次调整，指示器弹回原位 |
+| | ↓ | 切到暂停按钮 |
+| 控制条显示 + 按钮聚焦 | OK | 暂停 / 继续 |
+| | ↑ | 回到进度条 |
+| | 返回 | 收起控制条 |
+
+精调要"先选位置再确认"，因为长按跳着走在 205ms 的远程流上会积压一堆 Range 请求，画面和声音对不上。拆成两步后，一次长按只发一次 `seekTo`。
+
+进度条刻度上限 10 万，必须和 layout 里的 `android:max` 一致。原来是 1000：2 小时的片子一格约 7 秒，按一次 10 秒有时候只走一格、甚至因取整纹丝不动 —— 老人看到的就是"按了没反应"。
+
+不要用 ◀ ▶ ← → 这类符号：电视的默认字体里没有，会渲染成豆腐块。
+
+### 1.8 音轨 / 字幕自动
+
+音轨：中文优先（`zh` / `chi` / `zho` / `cmn` / `yue` 都算），没有中文就保持容器默认。
+
+分两步，顺序不能反：
+
+1. 容器里有语言标签 → 按语言精确定位
+2. 一条标签都没有（老 MKV 常见）→ 用面板元数据，按音频流顺序对位
+
+**不能只靠 `setPreferredAudioLanguages`**：Media3 打分里 default 标记也有权重，遇到"英轨标了默认、中轨没标"的片子会挑错。只要认出中文轨，就显式覆盖。
+
+字幕：中文片再叠一层中文字幕纯属碍事；外语片没字幕老人根本看不懂。所以默认"音轨不是中文、且有中文字幕时才开"。PGS/VobSub 这类 Media3 解不了的会被 `isTrackSupported` 挡掉 —— 选上了也只会黑屏，不如老实当它没有。
+
+---
+
+## 2. 焦点
+
+这是这个项目最容易出错的地方，也是重构过一轮的地方。
+
+### 2.1 唯一一份状态，一个出口
+
+- `navFocus: FocusTarget?` 是**唯一**的"焦点该在哪"。导航动作显式写，全局焦点监听 `recordFocus()` 随时刷新。
+- `applyFocus()` 是**唯一**出口。其余地方禁止 `requestFocus()`。
+- `Focus.kt` 里的 `resolveFocus(targets, data)` 是纯函数，`FocusResolverTest` 覆盖。
+
+`Slot` 只有四个值：`CONTINUE` / `RECENT` / `GRID` / `SEARCH`。**不含标签条** —— 标签条的焦点是"用户在挑哪个库"，由 `TabInput` 那套管，跟"上次停在哪张卡"不是一回事。
+
+`TabInput` 三态：`None` / `Picking(at)` / `PlacedByUs`。区分三种焦点来源：用户按了 ←/→、我们自己摆的、系统丢过来的。第三种一律送回内容区，否则标签会留着高亮。
+
+### 2.2 resolveFocus 的四条规则
+
+每条都对应一个真实 bug：
+
+1. **不可见的区域直接跳过。** 从分集网格退回首页时，焦点被要求落在"网格的第 4 集"上，而网格已经 `hide()` —— 屏幕上什么焦点框都没有。
+2. **id 找不到就试下一个候选。** 看完的那一集会被从「继续观看」摘掉，但它还在「最近添加」里 —— 该落到那张卡上，而不是"继续观看第一张"。
+3. **候选都落空时退到"候选所在区域的第一条"。** 那一排还在、只是这张卡没了，留在同一排比跳到别处更不容易让人懵。
+4. **连区域都不可见，才按 `SLOT_FALLBACK_ORDER` 找第一个有内容的区域。** 都没有返回 null，调用方把焦点按在容器上。
+
+`sawCandidate` 区分"压根没打算动焦点"（返回 null）和"目标不可达"（走兜底）。
+
+`applyFocus` 必须有"焦点在标签条上就别抢"的守卫（除非 `force`），否则 `buildTabs` 会顺手把焦点从标签条抢进网格。`force` 只给：`pushDrill` / `popDrill` / `switchTab(!keepTabFocus)` / 首屏 / 焦点被系统丢到标签条之后。
+
+### 2.3 系统会抢焦点
+
+`ViewRootImpl.performTraversals` 在窗口第一次布局时，把焦点塞给**第一个可聚焦的 View**。由此引出三个坑：
+
+**a) 网格被平滑滚动拉回顶部。** 焦点落到第 0 张卡 → `requestChildFocus` → `requestChildRectangleOnScreen(immediate=false)` → RecyclerView 起一段**平滑滚动**把列表拉回顶部。我们还原到 -313 是对的，250ms 内被它拖回 0。修法：`settleFocus()` 开头 `rv.stopScroll()`。
+
+**b) 搜索页焦点停在输入框、键盘跟着弹。** `etSearch` 是搜索页里第一个可聚焦的 View，系统必然选中它。前两版都在"抢时机"（`pendingFocusRestore` / `onWindowFocusChanged` / `dispatchKeyEvent`），全失败 —— 抢的时机取决于有没有下一帧，本来就不可控。
+
+**结构性的修法是不给它这个选项**：`etSearch` 默认 `android:focusable="false"`，`syncSearchBoxFocusable()` 是唯一开关。焦点正握着时不动开关（`setFocusable(false)` 会 clearFocus，打断打字）。
+
+**c) 标签条闪一下"搜索"。** 网格清空/重建时系统重新分配焦点，挑的是"第一个能聚焦的控件" = 标签条第 0 格。修法：标签条平时 `FOCUS_BLOCK_DESCENDANTS`，只有 `focusTab()` 时临时放开。
+
+### 2.4 布局没跑完时 requestFocus 会静默失败
+
+`post` 只是把 Runnable 排进消息队列，完全可能跑在 measure/layout 之前 —— 那时子 View 还没 attach，`requestFocus()` 返回 false，焦点看着就是"丢了"。`postDelayed(32)` 是在赌帧率。
+
+正确做法是 `doOnceAfterLayout()`（`OnPreDrawListener`）：测量、布局都做完、马上要绘制，这时子 View 一定在。
+
+但它有个反面的坑：**pre-draw 只在"下一帧真的画"时派发**，窗口静止时可能压根没有下一帧，监听器永远挂着。实测日志里 `apply ... hit=Hit(SEARCH, 0)` 之后本该出现的 `settle` 那行没打印。所以 `afterLayoutOnce()` = pre-draw + `postDelayed(48ms)` 兜底，谁先到谁干活。
+
+### 2.5 有 ViewHolder ≠ 用户看得见
+
+RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus()` 照样返回 true，焦点框就停在屏幕外。必须用 `fullyVisible()` 判实际可见范围（留 2px 余量，免得布局舍入把"刚好贴边"判成不可见、来回滚）。
+
+`centerVertically()` 只许用在"卡片本来不在屏幕上"的分支。给一张已经在屏幕上的卡做居中 = 整页重新居中 = 用户看到"这张卡自己挪了位置"。
+
+### 2.6 取位置不能直接调 getChildAdapterPosition
+
+`rv.getChildAdapterPosition(v)` 内部是 `((RecyclerView.LayoutParams) v.getLayoutParams()).mViewHolder`，**要求 v 是 RecyclerView 的直接子 View**。而 `isInside(v, container)` 是往上找祖先，`isInside(rvGrid, rvGrid)` 也返回 true —— 传容器自己进去就 `ClassCastException`。
+
+用 `itemPosition(rv, f)`（内部 `findContainingItemView`），找不到返回 -1 表示"焦点在网格自己身上"。
+
+---
+
+## 3. 页面状态与滚动
+
+### 3.1 进程级缓存
+
+这台电视 heap 只有 128MB，开个详情页就可能把首页挤掉；开发者选项里还可能开着"不保留活动"（`always_finish_activities=1`，实测这台 ROM 上每次离开首页都有 `am_destroy_activity`）。
+
+所以分页缓存**不能挂在 Activity 上**。`PageStore` 是进程级 `object`，`accessOrder` LinkedHashMap，上限 14 页。
+
+两个尾巴必须一起收：
+
+- `onCreate` 里 `PageStore.resetTransient()`：旧 Job 已随旧 scope 取消，但 `loading` 停在半路，不清掉新的 `loadPages` 会以为"还在加载"直接返回 → 网格永远空。
+- 半页数据（`items < MIN_FILL` 且 `!done`）要接着 `loadGrid(reset=false)`，否则永远停在半页，不满一屏时连滚动翻页都不触发。
+
+### 3.2 滚动锚点
+
+存"第一个可见条目 + 它相对 `paddingTop` 的偏移"，**不存绝对像素** —— 卡片尺寸跟着 `displayProfile().scale` 变，换台电视就对不上了。
+
+**采集点在滚动监听里**，不在 `onPause` / `onSaveInstanceState`：`always_finish_activities` 开着时，离开那一刻根本读不到布局，列表就停在第一排。
+
+`rvGrid.isSaveEnabled = false`：RecyclerView 自己存在 Bundle 里的那份是多余的，两套一起还原会打架（它会在我们还原完之后再滚一次）。
+
+还原用 `scrollToPositionWithOffset` 而不是 `scrollBy`：这会儿数据刚 submit、子 View 还没布局出来，`scrollBy` 那一刻无处可滚。
+
+**只有"退回这一页"才允许还原**（`isReturningTo`）。从别的标签切过来时焦点目标是上一个库的卡，把这一页还原到半中间反而会把它挤出屏幕。
+
+### 3.3 openedId
+
+`navFocus` 是焦点监听推出来的 —— 内容刷新、焦点临时被按到别的卡上，它都会被改写。一旦改了，返回时焦点就落到"别的卡"上，而用户明明点的是这张。
+
+所以 `PageState.openedId` 在 `openItem` 那一刻写死，不经过焦点事件。`focusChain()` 里排在 `navFocus` 后面当第二候选（`resolveFocus` 找不到 id 会顺次往下试），navFocus 对的时候它一点不影响。
+
+### 3.4 导航状态进 Bundle
+
+Activity 被回收重建时，`drillStack` 等字段全没了，表现为"在剧集里点开一集 → 详情 → 返回，直接掉回首页"。
+
+`NavSnapshot` 存导航状态（不存数据），整个塞进**一个** key：
+
+- `drillStack`（每层 id/title/types/recursive/sortBy/anchorSlot）
+- `currentTab.key` —— **存 key 不存下标**，标签顺序/隐藏库一变下标就错位
+- `tabSort` / `tabFilter`
+- `searchTerm` / `navFocus`
+- `pages` **不存**：一页 60 条带简介和媒体流，会撞 Binder 1MB 上限
+
+`restoreUiState` 必须在 `setContentView` **之前**调用 —— `buildTabs` 要按还原出来的标签定位，`showCurrentPage` 要按还原出来的 `drillStack` 决定画网格还是首页。
+
+---
+
+## 4. 搜索
+
+搜索页的状态也是 `PageStore` 的一份，key 是 `search:<关键词>`。以前它单独挂在 Activity 字段上，所以"搜完点开一部片、返回"回来只剩一个空搜索框。
+
+`renderSearchPage()` 负责把列表放回去，分四种情况：还没输词（空闲层）、有词没缓存（重搜）、有词有缓存有结果（灌回适配器 + 还原位置）、有词有缓存但零结果（显示"没有找到"或继续请求）。
+
+**清空输入框 = 放弃这次搜索**：结果、滚动位置、在跑的请求一起扔掉（`PageStore.dropWhere`）。不扔的话会攒下一堆没人再用的 `search:<词>`，把标签页的缓存名额挤掉。
+
+**换词时作废旧词缓存**，同一个词重复提交则留着 —— 用户可能只是想刷新一下。
+
+`etSearch.setText(searchTerm)` 必须在挂 `TextWatcher` **之前**，否则防抖一跑又把列表重置了。
+
+服务端 `SearchTerm` 硬上限：`Limit=200`、加 `ParentId`、`StartIndex=20` 这几条都实测过，超过就截断。所以"被截断了"的判断是 `next >= SEARCH_CAP`，不能用 `total` —— `total` 是命中总数，永远大于上限。
+
+### 4.1 搜索空闲层（扫码那半）
+
+`searchIdle` 在布局里是 `content` 下和 `pageHome` **平级**的居中层，不在搜索页里面 —— 只要它漏显一次，就直接叠在首页/网格上。
+
+实测踩过两次：
+
+- `ensureSearchQr()` 的协程在离开搜索页时没被取消，跑完照样 `show()`
+- Activity 重建时 `EditText` 从 `savedInstanceState` 恢复文本，`setText` 触发 `afterTextChanged`，空文本分支直接 `showSearchIdle()`
+
+所以 `showSearchIdle()` 必须自己确认 `currentTab.key == TAB_SEARCH && drillStack.isEmpty()`，不能信任调用方 —— 这个函数现在有两个入口，以后还会有第三个。
+
+---
+
+## 5. 筛选
+
+### 5.1 多选的分隔符是反的
+
+同一台面板实测（电影库 23679 部）：
+
+```
+Genres=动作              4939
+Genres=动作|喜剧         10366   ← | 是"或"，能用
+Genres=动作,喜剧             0   ← , 是"与"，几乎必然 0 条
+
+AudioLanguages=chi       1797
+AudioLanguages=eng       3046
+AudioLanguages=chi,eng   4202   ← , 是"或"
+AudioLanguages=chi|eng      0   ← | 不认
+```
+
+**类型用 `|`、语言用 `,`，不能统一。** 写错的表现是"筛完一条都没有"，不报错，很难看出来。改这里之前先按上面那张表复测一遍。
+
+### 5.2 参数白名单
+
+这个面板对不认识的参数是**静默忽略** —— 发错了不报错，只是"筛了没反应"。
+
+实测有效：`Genres` / `GenreIds` / `Years` / `MinPremiereDate` / `MaxPremiereDate` / `AudioLanguages` / `OfficialRatings` / `Studios`。
+
+实测无效：`ProductionLocations`、`Countries` —— 所以没有"国家"这一项。
+
+面板没有 `/Items/Filters`（实测 404），类型列表只能走 `/Genres`。
+
+### 5.3 年份
+
+`Years=2022` 可用，多值用**逗号**（`Years=2022,2023` = 3738 条，是"或"）。`Years=2022|2023` 和 `Years=2020-2025` 都直接报错（非 200）。
+
+所以年份继续用 `Min/MaxPremiereDate` 表达。**上限写 12-31 而不是次年 1-1** —— Emby 的 `MaxPremiereDate` 是闭区间，写次年 1-1 会把次年元旦首播的片子也带进来。
+
+筛选面板逐年列最近 20 年 + "2007 年以前"一档。库最老到 1915 年，110 多年没法逐年列。注意 `olderThan = now - YEARS_BACK + 1`：列表最低是 2007，这一档才是"2007 以前"；写成 `now - YEARS_BACK` 会漏掉 2006 一整年。
+
+### 5.4 交互：点一下不关窗
+
+以前点一个值就直接应用并关窗，所以每个维度只能选一个 —— 想同时看"动作"和"喜剧"就得来回开两次窗口，第二次还会把第一次的选择覆盖掉。
+
+现在 OK 只改草稿，窗口留着，**按返回才应用并关闭**。草稿一进来就等于当前条件，所以没改动时按返回什么都不会变。
+
+一屏之内分四区，← → 换区，↑ ↓ 选值（抄的是 remby PC 端）。原来那版是"总面板 → 子面板 → 又回总面板"的三层弹窗，改两个条件要开关三次窗口。
+
+维度名那一排不能聚焦，焦点永远只在下面的取值列表里，所以 ← → 的含义没有歧义。
+
+**应用条件必须等窗口真的没了再干。** 在点击回调里就重取数据的话，重取那边会把焦点摆回标签条，紧接着窗口销毁，系统又把焦点丢给第一个能聚焦的控件 —— 焦点跑到"搜索"上（排序面板踩过一模一样的坑）。
+
+### 5.5 默认值三级优先
+
+本次会话手动改的 > 这个库的默认值 > 全局默认。
+
+`Session.libraryPrefs` 按库存：`库id \t 排序下标 \t 筛选编码`。排序下标越界一律当没设过（排序选项以后可能增减），别让一条旧数据把首页弄崩。
+
+改完默认值要清掉 `tabSort`/`tabFilter` 的覆盖 + 该库的分页缓存，否则看不到效果。
+
+工具栏里的排序/筛选仍然只影响本次会话 —— 老人误按一下不会永久改掉列表。
+
+---
+
+## 6. 服务端接口（全部实测，没有一条是猜的）
+
+### 6.1 请求头
+
+这套面板对 header 敏感，可用的组合：
+
+```
+X-Emby-Authorization: MediaBrowser Client="Emby", Device="remby",
+                      DeviceId="<授权过的 id>", Version="4.8.0.80"[, Token="..."]
+X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-Token
+```
+
+**关键不是格式，而是 `DeviceId` 必须在面板设备白名单里，否则一律 403。** `CLIENT_NAME = "Emby"` / `CLIENT_VERSION = "4.8.0.80"` 是实测出来的组合，改之前得先确认面板白名单是否按它匹配。
+
+所有请求共用一个 OkHttp 实例，连接池复用（RTT 205ms，握手很贵）。
+
+### 6.2 直连取流地址要自己拼
+
+这个面板的 `PlaybackInfo` **根本不返回 `DirectStreamUrl`**（字段不存在，只有 `Path` 一个服务器本地路径），所以必须自己拼：
+
+```
+{base}/emby/videos/{itemId}/original.{container}
+    ?DeviceId=&MediaSourceId=&PlaySessionId=&api_key=
+```
+
+两个坑：
+
+1. 路径是**小写** `videos`，且带 `emby` 前缀，不是 Emby 标准的 `/Videos/{id}/stream`
+2. `PlaySessionId` 要跟 `PlaybackInfo` 返回的那个一致，否则面板不认这个会话
+
+### 6.3 列表请求体积
+
+实测（60 条一页，电影库）：
+
+| Fields | 体积 |
+|---|---|
+| `MediaSources,MediaStreams,Overview` | 520 KB |
+| `MediaSources,Overview` | 315 KB |
+| `MediaSources` | 283 KB |
+
+顶层的 `MediaStreams` 和 `MediaSources` 里嵌套的那份是**重复的**，去掉能省 40%，而角标和"能不能播"的判断全都只看嵌套那份。简介留着 —— 详情页第一帧就能显示，不用等第二次请求。
+
+### 6.4 图片必须带 tag
+
+这个面板不带 tag 返回 500。`ServerProfile.imageTagRequired` 控制这个行为 —— 换到不要求 tag 的服务端时，缺 tag 也照样出图，而不是整片没有海报。
+
+海报 `maxHeight` 要贴着卡片实际高度要。卡片只有 156dp（2 倍屏 ≈ 312px），以前统一要 480：Coil 只按 2 的幂采样，480 落不回 312，于是一张海报按 480 解码 —— 每张白占 0.6MB，一屏十几张就是十几 MB。
+
+### 6.5 排序
+
+`SortName` 对中文是按拼音排的（爸 → 白 → 吃 → 大 → 骗），老人想找某部片子能顺着往下翻。
+
+`sortOrder` **不能写死升序**：`DateCreated` / `CommunityRating` 这类指标，用户要的是"最近添加""评分最高"，升序会给出最旧/最差的那批。以前统一拼 `Ascending`，"最近添加"给出的其实是"最旧"。
+
+媒体库默认按添加日期倒序。以前默认"名称升序"，一进电影就是按拼音排的一大片，最新加的反而在最后。
+
+---
+
+## 7. 设备与网络
+
+### 7.1 设备 id 每台一个
+
+第一次读到 `deviceId` 时随机生成 16 位十六进制并立刻落盘，之后一直不变（退出登录也不清）。
+
+**写死一个共用 id 等于把白名单作废** —— 服务端没法按设备限流/封禁/审计。所以 `EmbyClient` / `EmbyAdapter` / `JellyfinAdapter` 的 `deviceId` 都是必填，没有默认值。
+
+403 提示里直接带出设备 ID（登录页 / 播放器 / 首页），老人不用去设置里翻。
+
+### 7.2 局域网桥
+
+在电视上起一个**只服务一个页面**的 HTTP 服务，手机扫码打开填表，数据回到电视上。遥控器输入密码、输片名是这套 UI 最难受的地方，手机有键盘。
+
+安全边界：
+
+- 只监听局域网（拿不到内网 IP 就不启动，二维码也不显示）
+- URL 里带一次性随机 token，路径不对一律 404
+- 生命周期跟着界面走：离开登录页 / 搜索页就关掉
+
+实现要点：
+
+- 端口交给系统分配，不跟别的 App 抢；绑具体内网地址而不是 `0.0.0.0`（后者会把 4G / 热点也监听）。有些电视的网卡不允许绑具体地址，退回通配
+- 读 HTTP 头到 `\r\n\r\n` 为止，**不能每读一个字节就 `toByteArray()`** —— 那是 O(n²)：16KB 的头要复制约 128MB 内存，而这是每个手机请求都要走的热路径。用 4 字节滚动窗口
+- 找电视地址优先 `wlan` / `eth` —— 电视上常有一堆虚拟网卡（p2p、rmnet），取错了手机就连不上
+
+### 7.3 电视上聚焦输入框不会自动弹键盘
+
+触摸屏是"手指点一下"触发的，遥控器没有"点"这个动作。必须显式 `showSoftInput`，否则用户就卡在一个空输入框前面（第一次登录时尤其致命）。
+
+要重试：刚 `requestFocus` 时窗口可能还没拿到输入法焦点，直接调会被忽略；`showSoftInput` 返回 false 也要再来一次。不重试的话，冷启动第一次登录经常"按了没反应"。
+
+### 7.4 显示档位
+
+`displayProfile().scale` 在低密度大屏上把卡片等比放大，`AUTO` / `COMPACT` 时 `scale = 1`。
+
+`allowScaledOverflow` 按各列表**自己的 XML padding** 乘系数，`scale == 1` 直接 return。写死一套 10/8/10/6 会在 1080p 上把 `rvGrid`/`rvSearch` 底部改 2dp、`rvRecent` 顶部改 2dp。
+
+各列表为了聚焦放大 1.06 倍都开了 `clipChildren=false`，但**竖直滚动**时滚出上边的那一行也会画出来，直接压到标签条上。所以内容区 `content` 改 `clipChildren=true` —— 内容区是画布，越界一律不画。放大余量在各列表自己的 padding 里，不受影响。
+
+图片内存缓存比例：Lite 0.10（低端机优先保堆）、Standard 0.16。以前是全局 0.12。如果 OOM 回潮，先把这个值调回 0.12。
+
+### 7.5 稳定 id 用 64 位
+
+`setHasStableIds(true)` 之后 RecyclerView 会在布局前后记住"焦点在哪一条"，数据重排、重建之后焦点还能留在原来那条上。
+
+**不能用 `id.hashCode()`**：32 位，两万条时撞车概率约 6%（生日悖论 n²/2·2³²）。撞了会把两条当成同一条 —— 动画错乱、焦点跑到别的卡上，而且偶发，最难查。用 64 位 FNV-1a（质数 1099511628211），两万条撞车概率约 1e-11。
+
+也不维护 `id → Long` 映射表：两万条要 1~2MB，这台电视总共才 128MB 堆。
+
+返回值一定非负：`RecyclerView.NO_ID` 是 -1，不能被占用。
+
+---
+
+## 8. 其它约定
+
+**崩溃兜底。** S905 上硬解在某些片源上会在 native 层崩，栈是 `MediaCodec.native_flush` 之类，Java 层 try/catch 抓不到。`App` 里的 `Thread.setDefaultUncaughtExceptionHandler` 崩了 0.7 秒后自动回首页。2 分钟内崩 3 次就不再重启，否则会变成无限重启。
+
+**`@Volatile`。** `Repo` 里的缓存都是"IO 线程写、主线程读"，少了它 JVM 没有可见性保证，主线程可能一直看到旧的 null，表现为"首页明明加载过却还是空白"。
+
+**`Repo.homeCache` 的 key 要带 `serverKind`。** 同一个地址从 Jellyfin 换成 Emby 时，token/deviceId 可能完全一样，漏了它就会继续用旧 adapter。
+
+**「最近添加」失败不能清空整排。** 三级兜底：`/Items/Latest` → 普通列表按 `DateCreated` 倒序 → 上次缓存。以前是 `if (resume.isEmpty()) throw else emptyList()` —— 继续观看能取到就说明网络是通的，这时候「最近添加」单独失败会让首页下半屏一片空白且没有任何提示。
+
+**首页渲染两排都要无条件 submit。** `PosterAdapter.submit()` 自己判断"id 和顺序都没变就直接返回"，不再靠调用方"少调一次"来保焦点。以前 `posterAdapter.submit()` 被写在 `else` 分支里，`keepFocus=true` 时海报排永远是空的 —— 表现为"第二次打开应用，最近添加空白"。
+
+**角标只写一个友好词**：4K / 高清 / 标清。不写"1080p HEVC · DTS 5.1"，老人看不懂，也不该他关心。没有信息就不显示，绝不瞎猜。
+
+**筛选条件是否过滤"可能播不了"的条目交给调用方。** 过滤会让每页实际条数变少，分页游标必须按**服务端返回的条数**推进，不能按过滤后的条数。
+
+**详情页三个胶囊的字必须比弹窗里短。** 三颗胶囊挤在同一行，一行只有 550dp 左右："中文 EAC3 5.1" + "中文 SUBRIP" 加起来就顶出去了，最后那颗会被压成"字幕：中文 SU…"。编码格式是弹窗里才需要的信息。
+
+---
+
+## 9. 调试方法（比结论更容易忘）
+
+- **adb 按键时序不可靠。** `uiautomator dump` + 读 `focused="true"` 比截图可靠。
+- **判断列表是否真到顶**要看 `findFirstVisibleItemPosition()`，不要靠"看起来第一行在上面"。
+- **判断卡顿**用"内容推进 / 墙钟"的比值，不要数 `state` 跳变。一次 15 秒窗口里两次 `state=2` 就下结论，样本太薄（实测 260.9s 内容 / 261s 墙钟 = 1.000，一秒没卡）。
+- **这台机器的 logcat 被 `bt_vendor` 刷屏**，缓冲区只有 337 行，应用日志几秒就被冲掉。要 `adb logcat -s RembyTV:I` 流式抓，不能事后 `-d` 回看。
+- **adb 命令一定套 `timeout`。** 有过 `logcat -c` 把用户复现的日志清掉、adb server 挂掉导致命令全卡住的情况。
+- **焦点问题的现场只有日志能说清。** 别猜，先打 `nav` / `cur` / `hit` 三件套。

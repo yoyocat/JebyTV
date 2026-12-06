@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  位置指示器（那个圆圈）。
-  两种状态的**内在尺寸必须一样**（36dp）—— 尺寸一变 SeekBar 就要重新测量，
-  焦点切换时圆圈会横向跳一下。所以"变大/发光"只做在里面那层，外层留白固定。
-  实际可见的圆是 26dp，聚焦时多一圈半透明光晕。
--->
+
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item android:state_focused="true">
