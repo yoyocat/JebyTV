@@ -5,7 +5,7 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 object Net {
-    const val UA = "RembyTV/1.0 (Android TV)"
+    const val UA = "JebyTV/1.0 (Android TV)"
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()

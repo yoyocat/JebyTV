@@ -1,4 +1,4 @@
-# RembyTV 设计笔记
+# JebyTV 设计笔记
 
 代码里不写注释（见 `AGENTS.md`）。所有"为什么这么做"记在这里。
 
@@ -189,6 +189,37 @@ RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus
 `rv.getChildAdapterPosition(v)` 内部是 `((RecyclerView.LayoutParams) v.getLayoutParams()).mViewHolder`，**要求 v 是 RecyclerView 的直接子 View**。而 `isInside(v, container)` 是往上找祖先，`isInside(rvGrid, rvGrid)` 也返回 true —— 传容器自己进去就 `ClassCastException`。
 
 用 `itemPosition(rv, f)`（内部 `findContainingItemView`），找不到返回 -1 表示"焦点在网格自己身上"。
+
+### 2.7 还原焦点要抢在系统之后
+
+`onCreate` 里跑 `applyFocus()` 时窗口还没做第一次遍历。这次遍历里 `ViewRootImpl` 会给"第一个可聚焦的 View"分配焦点；RecyclerView 是 `FOCUS_AFTER_DESCENDANTS`，于是焦点落到**第 0 张卡**，`recordFocus` 顺手把 `navFocus` 改写成第 0 张。
+
+后果：用户点开的是第 7 张，返回后焦点在第 1 张。搜索页最容易中招 —— 结果从 `PageStore` 同步取回，`onCreate` 时列表里已经有子 View；标签页的网格多数时候数据还没到，第一次遍历时列表是空的，反而躲过去了。
+
+两个动作缺一不可：
+
+1. **在系统动手之前把目标固化下来。** `restoreTarget` 在 `buildTabs` 里从 `openedId` 取（其次 `navFocus`），排在 `focusChain()` 最前面。`navFocus` 会被焦点事件改写，这个不会。
+2. **首帧画完再强制落一次。** `afterFirstDraw()` 用 `OnDrawListener`（遍历的最后一步）回调，再 `post` 到遍历之外。`onWindowFocusChanged` 再兜一次 —— 它和第一次遍历谁先谁后不确定，两次都是幂等的。
+
+`restoreTarget` 在 `onKeyDown` 第一行清掉：用户一动手就交还控制权，否则会和用户抢焦点。
+
+### 2.8 openedId 必须同时进 Bundle
+
+`PageStore` 是进程级的。系统把这个 Activity 回收掉（128MB heap，开发机上还开着 "don't keep activities"）时，`PageStore` 跟着进程一起没，`openedId` 也就没了 —— 而 `navFocus` 因为进了 Bundle 还活着。
+
+于是 `armRestore` 只剩 `navFocus` 这一条路。`navFocus` 是焦点事件顺手记的，返回过程中只要焦点被框架挪过一次，它就是错的。焦点于是落到第 0 张或第一个可见的卡上。
+
+所以 `NavSnapshot` 多存一个 `openedId`，恢复时放进 `restoredOpenedId`，`openedTarget()` 读它作为 `PageStore` 的后备。`switchTab` / `pushDrill` 清掉，避免把上一个页面的目标带到新页面。
+
+### 2.9 drill 状态下没有"当前搜索页"
+
+`currentPageKey()` 原来只看 `currentTab.key == TAB_SEARCH`。但搜索页点开一部剧集（`Series`）走的是 `pushDrill`，此时 `drillStack` 非空、实际显示的是 `rvGrid`，`currentTab` 却仍然是搜索 —— 于是 `openedId` 被写进了搜索页的 `PageState`，`slot` 也被判成 `Slot.SEARCH`。
+
+加 `drillStack.isEmpty()` 这个条件：只有真正停在搜索页时才认搜索页，其余一律按网格处理。
+
+### 2.10 返回键的层级
+
+首页也走"焦点先回标签条"这一级：内容区 → 本页标签 → 首页标签 → 退出。以前首页跳过了第一级，焦点在卡片上按返回直接进退出提示。
 
 ---
 
@@ -457,6 +488,10 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 **详情页三个胶囊的字必须比弹窗里短。** 三颗胶囊挤在同一行，一行只有 550dp 左右："中文 EAC3 5.1" + "中文 SUBRIP" 加起来就顶出去了，最后那颗会被压成"字幕：中文 SU…"。编码格式是弹窗里才需要的信息。
 
+**图标用「电视 + 金色屏幕 + 播放键」。** 旧的通用播放三角在电视 launcher 里和别的播放器撞脸；新图形沿用 `docs/assets/banner.svg` 的金色屏幕与深色三角，缩小到 48dp 仍能辨认。Launcher 图标和 Leanback banner 共用同一形状，避免设置页与主页显示两套东西；边框取浅灰而不是纯白，防止和黄色屏幕抢视觉。生成器在 `tools/make_icons.py`，不依赖 Pillow。
+
+**应用名是 JebyTV / 捷播TV。** 默认 `values/strings.xml` 放英文 JebyTV，`values-zh/strings.xml` 覆盖成捷播TV；登录页标题引用 `@string/app_name`，不在布局里再存一份硬编码。包名、类名和历史方案文件名不动 —— 改这些只会破坏升级和既有文档引用。日志 tag、User-Agent、扫码页标题跟着改名，调试命令相应变成 `adb logcat -s JebyTV:I`。
+
 ---
 
 ## 9. 调试方法（比结论更容易忘）
@@ -464,6 +499,6 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 - **adb 按键时序不可靠。** `uiautomator dump` + 读 `focused="true"` 比截图可靠。
 - **判断列表是否真到顶**要看 `findFirstVisibleItemPosition()`，不要靠"看起来第一行在上面"。
 - **判断卡顿**用"内容推进 / 墙钟"的比值，不要数 `state` 跳变。一次 15 秒窗口里两次 `state=2` 就下结论，样本太薄（实测 260.9s 内容 / 261s 墙钟 = 1.000，一秒没卡）。
-- **这台机器的 logcat 被 `bt_vendor` 刷屏**，缓冲区只有 337 行，应用日志几秒就被冲掉。要 `adb logcat -s RembyTV:I` 流式抓，不能事后 `-d` 回看。
+- **这台机器的 logcat 被 `bt_vendor` 刷屏**，缓冲区只有 337 行，应用日志几秒就被冲掉。要 `adb logcat -s JebyTV:I` 流式抓，不能事后 `-d` 回看。
 - **adb 命令一定套 `timeout`。** 有过 `logcat -c` 把用户复现的日志清掉、adb server 挂掉导致命令全卡住的情况。
 - **焦点问题的现场只有日志能说清。** 别猜，先打 `nav` / `cur` / `hit` 三件套。

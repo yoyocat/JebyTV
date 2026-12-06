@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="RembyTV banner" width="820">
+  <img src="docs/assets/banner.svg" alt="JebyTV banner" width="820">
 </p>
 
 <p align="center">
   <strong>中文</strong> · <a href="README.en.md">English</a>
 </p>
 
-# RembyTV
+# JebyTV（捷播TV）
 
-一个面向 **资源受限 Android TV 设备** 的轻量 Emby 客户端，最低支持 **Android 6.0 / API 23**。服务器不转码，部分电视又没有 DTS 硬件解码——RembyTV 把选片、选源、选音轨、选解码方式全部做在客户端里，老人只需要按「播放」和「返回」。
+一个面向 **资源受限 Android TV 设备** 的轻量 Emby 客户端，最低支持 **Android 6.0 / API 23**。服务器不转码，部分电视又没有 DTS 硬件解码——JebyTV 把选片、选源、选音轨、选解码方式全部做在客户端里，老人只需要按「播放」和「返回」。
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
@@ -31,7 +31,7 @@
 | 运行环境 | heap 上限约 128MB | 不用 Compose、不用 Leanback，图片和列表都要控内存 |
 | 网络 | 约 20 Mbps、RTT 约 205ms | 选源时把码率计入打分 |
 
-所以 RembyTV 的定位是：**把 Kodi 的解码能力，塞进一个只有四个页面的极简壳里。**
+所以 JebyTV 的定位是：**把 Kodi 的解码能力，塞进一个只有四个页面的极简壳里。**
 
 ---
 
@@ -71,7 +71,7 @@
 ## 架构总览
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="RembyTV 架构图" width="1000">
+  <img src="docs/assets/architecture.svg" alt="JebyTV 架构图" width="1000">
 </p>
 
 服务器只提供文件流。客户端负责认证、浏览、选源、解码和进度回报。图片参数和播放直链以服务端返回为准，这些适配细节都已落在 `EmbyClient` 里。
@@ -155,7 +155,7 @@ gradle assembleDebug
 ## 目录结构
 
 ```text
-RembyTV/
+JebyTV/
 ├── app/
 │   ├── libs/                       # 本地 ZXing jar
 │   └── src/main/

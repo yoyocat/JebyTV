@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="RembyTV banner" width="820">
+  <img src="docs/assets/banner.svg" alt="JebyTV banner" width="820">
 </p>
 
 <p align="center">
   <a href="README.md">中文</a> · <strong>English</strong>
 </p>
 
-# RembyTV
+# JebyTV
 
-A lightweight Emby client for **resource-constrained Android TV devices**, requiring **Android 6.0 / API 23 or newer**. The server does not transcode, and many TVs lack a DTS hardware decoder. RembyTV does source picking, audio/subtitle selection and decoder fallback on the device—so the only buttons anyone needs are **Play** and **Back**.
+A lightweight Emby client for **resource-constrained Android TV devices**, requiring **Android 6.0 / API 23 or newer**. The server does not transcode, and many TVs lack a DTS hardware decoder. JebyTV does source picking, audio/subtitle selection and decoder fallback on the device—so the only buttons anyone needs are **Play** and **Back**.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
@@ -71,7 +71,7 @@ In short: **put Kodi-level decoding inside a four-screen shell.**
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="RembyTV architecture" width="1000">
+  <img src="docs/assets/architecture.svg" alt="JebyTV architecture" width="1000">
 </p>
 
 The server only provides file streams. The client handles authentication, browsing, source selection, decoding and progress reporting. Image parameters and playback URLs follow whatever the server returns; those adaptations are encapsulated in `EmbyClient`.
@@ -151,7 +151,7 @@ gradle assembleDebug
 ## Project structure
 
 ```text
-RembyTV/
+JebyTV/
 ├── app/
 │   ├── libs/                       # local ZXing jar
 │   └── src/main/

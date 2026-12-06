@@ -25,7 +25,7 @@ class DeviceCapabilities(
     }
 
     companion object {
-        private const val TAG = "RembyTV"
+        private const val TAG = "JebyTV"
 
         fun detect(context: Context): DeviceCapabilities {
             val api = Build.VERSION.SDK_INT

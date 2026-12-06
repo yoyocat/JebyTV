@@ -12,6 +12,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
@@ -46,6 +47,7 @@ import com.remby.tv.ui.common.showIme
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
+import com.remby.tv.ui.common.Version
 import com.remby.tv.ui.detail.DetailActivity
 import com.remby.tv.ui.login.LoginActivity
 import kotlinx.coroutines.CancellationException
@@ -113,6 +115,7 @@ class HomeActivity : Activity() {
         val tabKey: String,
         val levels: List<Drill>,
         val focus: FocusTarget?,
+        val openedId: String?,
         val searchTerm: String,
         val sort: Map<String, Int>,
         val filter: Map<String, LibraryFilter>,
@@ -140,6 +143,7 @@ class HomeActivity : Activity() {
                 putString(K_FOCUS_ID, it.itemId)
             }
             putString(K_SEARCH_TERM, searchTerm)
+            putString(K_OPENED_ID, openedId)
             putBundle(K_SORT, Bundle().apply { sort.forEach { (k, v) -> putInt(k, v) } })
             putBundle(K_FILTER, Bundle().apply { filter.forEach { (k, v) -> putString(k, v.encode()) } })
         }
@@ -157,6 +161,7 @@ class HomeActivity : Activity() {
             private const val K_FOCUS_SLOT = "focus.slot"
             private const val K_FOCUS_ID = "focus.id"
             private const val K_SEARCH_TERM = "search"
+            private const val K_OPENED_ID = "opened"
             private const val K_SORT = "sort"
             private const val K_FILTER = "filter"
 
@@ -186,6 +191,7 @@ class HomeActivity : Activity() {
                     tabKey = b.getString(K_TAB) ?: TAB_HOME,
                     levels = levels,
                     focus = slot?.let { FocusTarget(it, b.getString(K_FOCUS_ID)) },
+                    openedId = b.getString(K_OPENED_ID),
                     searchTerm = b.getString(K_SEARCH_TERM).orEmpty(),
                     sort = sort,
                     filter = filter,
@@ -271,6 +277,9 @@ class HomeActivity : Activity() {
     private var tabFocusAllowed = true
 
     private var navFocus: FocusTarget? = null
+    private var restoreTarget: FocusTarget? = null
+    private var restoreArmed = false
+    private var restoredOpenedId: String? = null
 
     private var pendingTabKey: String? = null
 
@@ -282,7 +291,10 @@ class HomeActivity : Activity() {
             return
         }
 
-        savedInstanceState?.let { restoreNav(it) }
+        savedInstanceState?.let {
+            restoreNav(it)
+            restoreArmed = true
+        }
         PageStore.resetTransient()
 
         setContentView(R.layout.activity_home)
@@ -311,6 +323,7 @@ class HomeActivity : Activity() {
         tabKey = currentTab.key,
         levels = drillStack.toList(),
         focus = navFocus,
+        openedId = currentPageKey()?.let { PageStore.get(it)?.openedId },
         searchTerm = searchTerm,
         sort = HashMap(tabSort),
         filter = HashMap(tabFilter),
@@ -329,6 +342,7 @@ class HomeActivity : Activity() {
 
         navFocus = snap.focus
             ?: if (snap.levels.isNotEmpty()) FocusTarget(Slot.GRID) else null
+        restoredOpenedId = snap.openedId
         searchTerm = snap.searchTerm
         pendingTabKey = snap.tabKey
     }
@@ -353,6 +367,7 @@ class HomeActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
+        if (restoreTarget != null) applyFocus(force = true)
         val cur = currentFocus
         if (cur != null && isInside(cur, etSearch) && !searchBoxWanted) {
             bounceOffSearchBox()
@@ -380,6 +395,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        restoreTarget = null
         if (topMenuShowing()) {
             when (keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
@@ -414,7 +430,7 @@ class HomeActivity : Activity() {
             if (popDrill()) return true
 
             val onTabs = currentFocus?.let { isInside(it, rvTabs) } == true
-            if (!onTabs && currentTab.key != TAB_HOME) {
+            if (!onTabs) {
                 focusTab(currentTabIndex)
                 return true
             }
@@ -947,6 +963,8 @@ class HomeActivity : Activity() {
         val keepTabFocus = currentFocus?.let { isInside(it, rvTabs) } == true
         currentTabIndex = index
         drillStack.clear()
+        restoreTarget = null
+        restoredOpenedId = null
         navFocus = if (keepTabFocus) null else initialFocusFor(currentTab)
         tabAdapter.setSelected(index)
         showCurrentPage(forceFocus = !keepTabFocus)
@@ -1148,7 +1166,27 @@ class HomeActivity : Activity() {
         }
         currentTabIndex = idx
         tabAdapter.submit(list, idx)
+        armRestore()
         showCurrentPage()
+    }
+
+    private fun armRestore() {
+        if (!restoreArmed) return
+        restoreArmed = false
+        val target = openedTarget() ?: navFocus ?: return
+        restoreTarget = target
+        val rv = if (currentTab.key == TAB_SEARCH) rvSearch else rvGrid
+        afterFirstDraw(rv) { if (restoreTarget === target) applyFocus(force = true) }
+    }
+
+    private fun afterFirstDraw(v: View, action: () -> Unit) {
+        val observer = v.viewTreeObserver
+        observer.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            override fun onDraw() {
+                if (observer.isAlive) observer.removeOnDrawListener(this)
+                v.post { if (v.isAttachedToWindow) action() }
+            }
+        })
     }
 
     private fun homeTabIndex(): Int = tabs.indexOfFirst { it.key == TAB_HOME }.coerceAtLeast(0)
@@ -1476,6 +1514,8 @@ class HomeActivity : Activity() {
 
     private fun pushDrill(drill: Drill) {
         drillStack.add(drill)
+        restoreTarget = null
+        restoredOpenedId = null
         navFocus = FocusTarget(Slot.GRID)
         allowTabFocus(false)
         showCurrentPage(forceFocus = true)
@@ -1484,6 +1524,7 @@ class HomeActivity : Activity() {
     private fun popDrill(): Boolean {
         if (drillStack.isEmpty()) return false
         val leaving = drillStack.removeAt(drillStack.size - 1)
+        restoreTarget = null
         navFocus = FocusTarget(
             slot = leaving.anchorSlot ?: Slot.GRID,
             itemId = leaving.anchorId.takeIf { it.isNotEmpty() },
@@ -1685,7 +1726,7 @@ class HomeActivity : Activity() {
         val cur = currentFocus
         if (cur != null && isInside(cur, etSearch) && searchBoxWanted) return
         if (!force && cur != null && isInside(cur, rvTabs)) return
-        if (!force && navFocus == null) return
+        if (!force && navFocus == null && restoreTarget == null) return
 
         val hit = resolveFocus(focusChain(), focusData())
         if (hit == null) {
@@ -1759,15 +1800,18 @@ class HomeActivity : Activity() {
     }
 
     private fun currentPageKey(): String? =
-        if (currentTab.key == TAB_SEARCH) searchPageKey() else gridKey
+        if (drillStack.isEmpty() && currentTab.key == TAB_SEARCH) searchPageKey() else gridKey
 
     private fun openedTarget(): FocusTarget? {
-        val slot = if (currentTab.key == TAB_SEARCH) Slot.SEARCH else Slot.GRID
-        val id = currentPageKey()?.let { PageStore.get(it)?.openedId } ?: return null
+        val search = drillStack.isEmpty() && currentTab.key == TAB_SEARCH
+        val slot = if (search) Slot.SEARCH else Slot.GRID
+        val key = currentPageKey() ?: return null
+        val id = PageStore.get(key)?.openedId ?: restoredOpenedId ?: return null
         return FocusTarget(slot, id)
     }
 
     private fun focusChain(): List<FocusTarget?> = listOf(
+        restoreTarget,
         navFocus,
         openedTarget(),
         FocusTarget(Slot.CONTINUE, App.session.lastItemId),
@@ -1882,7 +1926,7 @@ class HomeActivity : Activity() {
             "重新登录",
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("设置")
+            .setTitle("设置 · ${Version.label}")
             .setItems(labels) { dialog, which ->
                 dialog.dismiss()
                 when (which) {
@@ -1986,6 +2030,7 @@ class HomeActivity : Activity() {
         val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "未探测"
         val server = runCatching { App.repo.server.profile }.getOrNull()
         return buildString {
+            append("版本：").append(Version.detail).append('\n')
             append("运行时档位：").append(profile.name).append('\n')
             append("屏幕：").append(dm.widthPixels).append('x').append(dm.heightPixels)
                 .append(" @").append(String.format(java.util.Locale.US, "%.2f", dm.density)).append('\n')

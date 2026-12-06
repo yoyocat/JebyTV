@@ -4,6 +4,25 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+fun gitOutput(vararg args: String): String = try {
+    val process = ProcessBuilder(listOf("git") + args)
+        .directory(rootDir)
+        .redirectErrorStream(true)
+        .start()
+    val text = process.inputStream.bufferedReader().use { it.readText() }.trim()
+    process.waitFor()
+    text
+} catch (e: Exception) {
+    ""
+}
+
+val commitCount = gitOutput("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
+val workTreeDirty = gitOutput("status", "--porcelain").isNotEmpty()
+val gitHash = gitOutput("rev-parse", "--short", "HEAD").ifEmpty { "unknown" } +
+    if (workTreeDirty) "-dirty" else ""
+val commitTime = gitOutput("log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M")
+    .ifEmpty { "unknown" }
+
 android {
     namespace = "com.remby.tv"
     compileSdk = 36
@@ -13,10 +32,12 @@ android {
         applicationId = "com.remby.tv"
         minSdk = 23
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = commitCount
+        versionName = "0.2.0"
 
         buildConfigField("String", "DEFAULT_SERVER", "\"\"")
+        buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
+        buildConfigField("String", "BUILD_TIME", "\"$commitTime\"")
     }
 
     buildFeatures {

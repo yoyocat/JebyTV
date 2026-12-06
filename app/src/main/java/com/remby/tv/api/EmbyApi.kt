@@ -187,7 +187,7 @@ class EmbyApi(private val client: EmbyClient) {
             }
             raw(path, "POST", body)
         }.onFailure {
-            android.util.Log.w("RembyTV", "report fail $path pos=$safePos: ${it.message}")
+            android.util.Log.w("JebyTV", "report fail $path pos=$safePos: ${it.message}")
         }
     }
 

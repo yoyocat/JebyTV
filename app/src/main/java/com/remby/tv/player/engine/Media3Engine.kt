@@ -71,7 +71,7 @@ class Media3Engine(
     }
 
     private companion object {
-        const val TAG = "RembyTV"
+        const val TAG = "JebyTV"
 
         fun build(
             context: Context,

@@ -14,7 +14,7 @@ import kotlinx.coroutines.coroutineScope
 class Repo(private val session: Session) {
 
     private companion object {
-        const val TAG = "RembyTV"
+        const val TAG = "JebyTV"
     }
 
     @Volatile

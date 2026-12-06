@@ -6,7 +6,7 @@ import java.util.ArrayDeque
 
 object Diagnostics {
 
-    private const val TAG = "RembyTV"
+    private const val TAG = "JebyTV"
     private const val MAX_ENTRIES = 50
 
     data class Entry(
@@ -40,7 +40,7 @@ object Diagnostics {
 
     @Synchronized
     fun dump(): String = buildString {
-        append("RembyTV playback diagnostics\n")
+        append("JebyTV playback diagnostics\n")
         if (entries.isEmpty()) {
             append("(empty)\n")
             return@buildString

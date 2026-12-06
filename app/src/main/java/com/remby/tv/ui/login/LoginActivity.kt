@@ -21,6 +21,7 @@ import com.remby.tv.ui.common.qrBitmap
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
+import com.remby.tv.ui.common.Version
 import com.remby.tv.ui.home.HomeActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +67,7 @@ class LoginActivity : Activity() {
         qrBlock = findViewById(R.id.qrBlock)
         ivQr = findViewById(R.id.ivQr)
         tvQrUrl = findViewById(R.id.tvQrUrl)
+        findViewById<TextView>(R.id.tvVersion).text = Version.label
 
         etServer.setText(App.session.server)
         etUser.setText(App.session.userName.orEmpty())

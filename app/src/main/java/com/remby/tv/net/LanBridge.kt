@@ -147,9 +147,9 @@ class LanBridge {
     }
 
     private fun loginPage(): String = page(
-        "RembyTV 账号",
+        "捷播TV 账号",
         buildString {
-            append("<h1>RembyTV</h1>")
+            append("<h1>捷播TV</h1>")
             append("<p class=\"sub\">在手机上填好，电视上直接登录</p>")
             append("<form method=\"post\" action=\"/$token\">")
 

@@ -21,7 +21,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="RembyTV"
+                android:text="@string/app_name"
                 android:textColor="@color/accent"
                 android:textSize="42sp" />
 
@@ -158,5 +158,15 @@
         </LinearLayout>
 
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvVersion"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:paddingLeft="80dp"
+        android:paddingBottom="26dp"
+        android:textColor="@color/text_dim"
+        android:textSize="14sp" />
 
 </FrameLayout>

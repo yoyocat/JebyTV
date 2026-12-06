@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
 class PlayerActivity : Activity() {
 
     companion object {
-        private const val TAG = "RembyTV"
+        private const val TAG = "JebyTV"
         private const val E_ID = "item_id"
         private const val E_TITLE = "title"
         private const val E_START = "start_ms"

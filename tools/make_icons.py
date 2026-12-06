@@ -1,15 +1,22 @@
-"""生成 App 图标 / Leanback banner（无 Pillow，直接手写 PNG）。"""
+"""生成 JebyTV 的 Launcher 图标与 Leanback banner（纯标准库，手写 PNG）。"""
 import os
 import struct
 import zlib
 
 ROOT = r"D:\rembyTV\app\src\main\res"
-BG = (30, 30, 30)
-ACCENT = (255, 210, 74)
+S = 4
+
+BG_TOP = (24, 37, 58)
+BG_BOTTOM = (11, 18, 32)
+GOLD_L = (245, 200, 66)
+GOLD_R = (240, 138, 36)
+PLAY = (17, 24, 39)
+BEZEL = (203, 213, 225)
+STAND = (148, 163, 184)
 
 
 def png(path, w, h, rows):
-    raw = b"".join(b"\x00" + bytes(r) for r in rows)
+    raw = b"".join(b"\x00" + bytes(row) for row in rows)
 
     def chunk(tag, data):
         return (struct.pack(">I", len(data)) + tag + data +
@@ -24,21 +31,29 @@ def png(path, w, h, rows):
     print("wrote", path, w, "x", h)
 
 
-def in_round_rect(x, y, w, h, r):
-    if x < 0 or y < 0 or x >= w or y >= h:
+def clamp01(v):
+    return 0.0 if v < 0 else (1.0 if v > 1 else v)
+
+
+def mix(c1, c2, t):
+    return tuple(int(round(a + (b - a) * t)) for a, b in zip(c1, c2))
+
+
+def rounded(nx, ny, x, y, w, h, r):
+    if nx < x or ny < y or nx >= x + w or ny >= y + h:
         return False
-    cx = min(max(x, r), w - 1 - r)
-    cy = min(max(y, r), h - 1 - r)
-    dx = x - cx
-    dy = y - cy
+    cx = min(max(nx, x + r), x + w - r)
+    cy = min(max(ny, y + r), y + h - r)
+    dx = nx - cx
+    dy = ny - cy
     return dx * dx + dy * dy <= r * r
 
 
-def in_triangle(x, y, a, b, c):
+def triangle(nx, ny, a, b, c):
     def sign(p1, p2, p3):
         return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
 
-    p = (x, y)
+    p = (nx, ny)
     d1 = sign(p, a, b)
     d2 = sign(p, b, c)
     d3 = sign(p, c, a)
@@ -47,48 +62,95 @@ def in_triangle(x, y, a, b, c):
     return not (has_neg and has_pos)
 
 
-def icon(size, radius_ratio=0.22, tri_ratio=0.46):
-    r = int(size * radius_ratio)
-    cx = size / 2.0
-    cy = size / 2.0
-    s = size * tri_ratio
-    a = (cx - s * 0.36, cy - s * 0.55)
-    b = (cx - s * 0.36, cy + s * 0.55)
-    c = (cx + s * 0.62, cy)
+def render(w, h, pixel):
+    rw = w * S
+    rh = h * S
+    buf = bytearray(rw * rh * 4)
+    for py in range(rh):
+        ny = (py + 0.5) / rh
+        for px in range(rw):
+            nx = (px + 0.5) / rw
+            r, g, b, a = pixel(nx, ny)
+            i = (py * rw + px) * 4
+            buf[i] = r * a // 255
+            buf[i + 1] = g * a // 255
+            buf[i + 2] = b * a // 255
+            buf[i + 3] = a
     rows = []
-    for y in range(size):
-        row = bytearray()
-        for x in range(size):
-            if not in_round_rect(x, y, size, size, r):
-                row += bytes((0, 0, 0, 0))
-            elif in_triangle(x, y, a, b, c):
-                row += bytes(ACCENT + (255,))
-            else:
-                row += bytes(BG + (255,))
-        rows.append(row)
-    return rows
-
-
-def banner(w, h):
-    # 纯色底 + 居中播放三角
-    cx = w / 2.0
-    cy = h / 2.0
-    s = h * 0.52
-    a = (cx - s * 0.36, cy - s * 0.55)
-    b = (cx - s * 0.36, cy + s * 0.55)
-    c = (cx + s * 0.62, cy)
-    rows = []
+    n = S * S
     for y in range(h):
         row = bytearray()
         for x in range(w):
-            if in_triangle(x, y, a, b, c):
-                row += bytes(ACCENT + (255,))
+            sr = sg = sb = sa = 0
+            for dy in range(S):
+                base = ((y * S + dy) * rw + x * S) * 4
+                for dx in range(S):
+                    i = base + dx * 4
+                    sr += buf[i]
+                    sg += buf[i + 1]
+                    sb += buf[i + 2]
+                    sa += buf[i + 3]
+            a = sa // n
+            if a:
+                r = min(255, sr * 255 // sa)
+                g = min(255, sg * 255 // sa)
+                b = min(255, sb * 255 // sa)
             else:
-                row += bytes((20, 20, 20, 255))
+                r = g = b = 0
+            row += bytes((r, g, b, a))
         rows.append(row)
     return rows
 
 
-png(os.path.join(ROOT, "mipmap-xhdpi", "ic_launcher.png"), 144, 144, icon(144))
-png(os.path.join(ROOT, "mipmap-xxxhdpi", "ic_launcher.png"), 192, 192, icon(192))
-png(os.path.join(ROOT, "drawable-xhdpi", "ic_banner.png"), 320, 180, banner(320, 180))
+def icon_pixel(nx, ny):
+    if not rounded(nx, ny, 0, 0, 1, 1, 0.22):
+        return (0, 0, 0, 0)
+    color = mix(BG_TOP, BG_BOTTOM, clamp01(ny))
+    dx = nx - 0.5
+    dy = ny - 0.46
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist < 0.42:
+        color = mix(color, GOLD_L, (1 - dist / 0.42) ** 2 * 0.12)
+    if triangle(nx, ny, (0.425, 0.355), (0.425, 0.605), (0.645, 0.480)):
+        return PLAY + (255,)
+    if rounded(nx, ny, 0.175, 0.290, 0.65, 0.375, 0.035):
+        return mix(GOLD_L, GOLD_R, clamp01((nx - 0.175) / 0.65)) + (255,)
+    if rounded(nx, ny, 0.14, 0.255, 0.72, 0.445, 0.055):
+        return BEZEL + (255,)
+    if rounded(nx, ny, 0.475, 0.698, 0.05, 0.035, 0.010) or \
+            rounded(nx, ny, 0.40, 0.727, 0.20, 0.030, 0.012):
+        return STAND + (255,)
+    return color + (255,)
+
+
+def banner_pixel(nx, ny):
+    color = mix((17, 24, 39), BG_BOTTOM, clamp01((nx + ny) / 2))
+    dx = nx - 0.5
+    dy = ny - 0.47
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist < 0.44:
+        color = mix(color, GOLD_L, (1 - dist / 0.44) ** 2 * 0.16)
+    if triangle(nx, ny, (0.445, 0.345), (0.445, 0.585), (0.575, 0.465)):
+        return PLAY + (255,)
+    if rounded(nx, ny, 0.30, 0.275, 0.40, 0.39, 0.040):
+        return mix(GOLD_L, GOLD_R, clamp01((nx - 0.30) / 0.40)) + (255,)
+    if rounded(nx, ny, 0.28, 0.24, 0.44, 0.45, 0.060):
+        return BEZEL + (255,)
+    if rounded(nx, ny, 0.485, 0.69, 0.03, 0.04, 0.010) or \
+            rounded(nx, ny, 0.445, 0.725, 0.11, 0.025, 0.010):
+        return STAND + (255,)
+    return color + (255,)
+
+
+ICON_SIZES = {
+    "mipmap-mdpi": 48,
+    "mipmap-hdpi": 72,
+    "mipmap-xhdpi": 96,
+    "mipmap-xxhdpi": 144,
+    "mipmap-xxxhdpi": 192,
+}
+
+for folder, size in ICON_SIZES.items():
+    png(os.path.join(ROOT, folder, "ic_launcher.png"), size, size, render(size, size, icon_pixel))
+
+png(os.path.join(ROOT, "drawable-xhdpi", "ic_banner.png"), 320, 180, render(320, 180, banner_pixel))
