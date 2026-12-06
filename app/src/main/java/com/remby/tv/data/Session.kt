@@ -6,6 +6,7 @@ import com.remby.tv.BuildConfig
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
 import com.remby.tv.settings.SubtitleSize
 import java.util.Locale
@@ -64,12 +65,18 @@ class Session(context: Context) {
         get() = sp.getInt("subtitleMode", 0)
         set(v) = sp.edit().putInt("subtitleMode", v).apply()
 
-    val subtitleModeLabel: String
-        get() = when (subtitleMode) {
-            1 -> "一直开中文字幕"
-            2 -> "一直关"
-            else -> "自动（外语片自动开中文字幕）"
-        }
+    var audioLang: String?
+        get() = sp.getString("audioLang", null)
+        set(v) = sp.edit().putString("audioLang", v).apply()
+
+    var subtitleLang: String?
+        get() = sp.getString("subtitleLang", null)
+        set(v) = sp.edit().putString("subtitleLang", v).apply()
+
+    var subtitleColor: String
+        get() = sp.getString("subtitleColor", SubtitleColor.WHITE.name)
+            ?: SubtitleColor.WHITE.name
+        set(v) = sp.edit().putString("subtitleColor", v).apply()
 
     var subtitleSize: String
         get() = sp.getString("subtitleSize", SubtitleSize.NORMAL.name)

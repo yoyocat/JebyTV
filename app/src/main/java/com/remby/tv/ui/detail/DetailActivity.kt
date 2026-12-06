@@ -215,7 +215,9 @@ class DetailActivity : Activity() {
         if (!userPickedAudio) {
             audioOrdinal = when {
                 audios.isEmpty() -> -1
-                else -> audios.indexOfFirst { LangPrefs.isChineseStream(it) }.coerceAtLeast(0)
+                else -> audios.indexOfFirst {
+                    LangPrefs.matchesStream(it, App.audioLang)
+                }.coerceAtLeast(0)
             }
         }
         val audio = audios.getOrNull(audioOrdinal)
@@ -238,10 +240,11 @@ class DetailActivity : Activity() {
         if (subs.isEmpty()) return -1
         val mode = App.session.subtitleMode
         if (mode == 2) return -1
-        val audioCn = audios.getOrNull(audioOrdinal)?.let { LangPrefs.isChineseStream(it) } == true
-        if (mode == 0 && audioCn) return -1
-        val cn = subs.indexOfFirst { LangPrefs.isChineseStream(it) }
-        return if (cn >= 0) cn else if (mode == 1) 0 else -1
+        val audioMatches =
+            audios.getOrNull(audioOrdinal)?.let { LangPrefs.matchesStream(it, App.audioLang) } == true
+        if (mode == 0 && audioMatches) return -1
+        val idx = subs.indexOfFirst { LangPrefs.matchesStream(it, App.subtitleLang) }
+        return if (idx >= 0) idx else if (mode == 1) 0 else -1
     }
 
     private fun pickSource() {

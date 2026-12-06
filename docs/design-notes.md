@@ -204,6 +204,26 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 超时也从 15s / 30s 抬到 **30s / 60s**。参考值：Media3 自己的 `DefaultHttpDataSource` 默认是 8s / 8s，我们本来就不算短。抬的理由是这条链路是海外 Cloudflare（RTT 205ms），而且实测起播要 26 秒 —— 中间多次 Range 请求，30 秒的读超时离一次正常的慢启动只差一点余量。`connectTimeout` 30 秒够 Linux 走完 4 次 SYN 重传（1/2/4/8 秒）。
 
+### 1.12 音轨和字幕的语言不该写死中文
+
+原来 `LangPrefs.PREFERRED` 是一个写死的 `arrayOf("zh","chi","zho","cmn","yue","chs","cht")`，`applyChineseAudio` / `findChineseTextTrack` 直接按"是不是中文"挑轨。对中文用户够用，但这是个只有一种用户的假设。
+
+现在的规则是三级回退：
+
+1. `Session.audioLang` / `Session.subtitleLang` 有值就用它（用户在设置里选过）；
+2. 没选过就用 `Locale.getDefault().language`（首次启动按系统语言，这台电视是 `zh-CN` → `zh`，行为与改之前完全一致）；
+3. 系统语言拿不到才退到 `en`。
+
+**用 `null` 表示"跟随系统"**，不用空字符串占位：`SharedPreferences.putString(key, null)` 等价于 `remove`，所以"改回跟随系统"是删键，不需要额外的 `hasSet` 标志。
+
+`LangPrefs` 从"判断是不是中文"泛化成 `matches(code, lang)` / `matchesText(text, lang)` / `matchesStream(stream, lang)`。语言码的写法太杂（ISO 639-1 的 `zh`、639-2 的 `chi`/`zho`、以及 `zh-CN`、`chs`、`cht` 这些非标准写法），所以维护一张别名表，匹配时先比全等，再比"别名 + 分隔符"前缀。`codesFor(lang)` 把别名表摊平成 Media3 的 `setPreferredAudioLanguages(...)` 参数。
+
+**`none` 是个有效值**，表示"不指定"：字幕不自动挑，音轨用容器默认。它和"跟随系统"不同 —— 后者仍然会去找中文轨。`matches(code, "none")` 一律返回 false，避免把 `none` 当成语言码去比。
+
+`SourcePicker.score()` 里的音频编码惩罚改用 `src.audioStream`（第一个音轨）而不是偏好音轨：打分是评片源质量，多音轨的编码通常一致，不该因为用户偏好英文就换一套分数。
+
+字幕颜色走 `CaptionStyleCompat` 的第一个参数（前景色）。因为已经 `setApplyEmbeddedStyles(false)`，ASS 自带的颜色不会盖回来。
+
 ---
 
 ## 2. 焦点

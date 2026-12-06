@@ -24,7 +24,7 @@ object SourcePicker {
         if (streams.isNullOrEmpty()) return -200
 
         val v = src.videoStream
-        val a = preferredAudioStream(src)
+        val a = src.audioStream
 
         var s = 100
 
@@ -121,15 +121,15 @@ object SourcePicker {
     fun subtitleStreams(src: MediaSource?): List<MediaStream> =
         src?.mediaStreams?.filter { it.isSubtitle }.orEmpty()
 
-    fun chineseAudioPosition(src: MediaSource?): Int =
-        audioStreams(src).indexOfFirst { LangPrefs.isChineseStream(it) }
+    fun audioPosition(src: MediaSource?, lang: String): Int =
+        audioStreams(src).indexOfFirst { LangPrefs.matchesStream(it, lang) }
 
-    fun chineseAudioStream(src: MediaSource?): MediaStream? =
-        audioStreams(src).firstOrNull { LangPrefs.isChineseStream(it) }
+    fun audioStream(src: MediaSource?, lang: String): MediaStream? =
+        audioStreams(src).firstOrNull { LangPrefs.matchesStream(it, lang) }
 
-    fun chineseSubtitleStream(src: MediaSource?): MediaStream? =
-        subtitleStreams(src).firstOrNull { LangPrefs.isChineseStream(it) }
+    fun subtitleStream(src: MediaSource?, lang: String): MediaStream? =
+        subtitleStreams(src).firstOrNull { LangPrefs.matchesStream(it, lang) }
 
-    fun preferredAudioStream(src: MediaSource?): MediaStream? =
-        chineseAudioStream(src) ?: src?.audioStream
+    fun preferredAudioStream(src: MediaSource?, lang: String): MediaStream? =
+        audioStream(src, lang) ?: src?.audioStream
 }

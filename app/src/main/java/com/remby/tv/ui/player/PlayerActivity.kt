@@ -424,7 +424,7 @@ class PlayerActivity : Activity() {
             softwareOnly = softLevel > 0,
             videoNeedsFfmpeg = SourcePicker.videoNeedsFfmpeg(src.videoStream),
             audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
-                SourcePicker.preferredAudioStream(src)?.codec,
+                SourcePicker.preferredAudioStream(src, App.audioLang)?.codec,
             ),
             bufferMinMs = buffer.first,
             bufferMaxMs = buffer.second,
@@ -555,7 +555,7 @@ class PlayerActivity : Activity() {
 
     private fun applySubtitleStyle() {
         val view = playerView.subtitleView ?: return
-        view.setStyle(SubtitleStyle.caption(App.subtitleFont))
+        view.setStyle(SubtitleStyle.caption(App.subtitleFont, App.subtitleColor))
         view.setApplyEmbeddedStyles(false)
         view.setApplyEmbeddedFontSizes(false)
         view.setFractionalTextSize(App.subtitleSize.fraction)
@@ -563,9 +563,11 @@ class PlayerActivity : Activity() {
 
     private fun applyInitialTrackPrefs(p: Player) {
         runCatching {
+            val audioCodes = LangPrefs.codesFor(App.audioLang)
+            val textCodes = LangPrefs.codesFor(App.subtitleLang)
             val b = p.trackSelectionParameters.buildUpon()
-            b.setPreferredAudioLanguages(*LangPrefs.PREFERRED)
-            b.setPreferredTextLanguages(*LangPrefs.PREFERRED)
+            if (audioCodes.isNotEmpty()) b.setPreferredAudioLanguages(*audioCodes)
+            if (textCodes.isNotEmpty()) b.setPreferredTextLanguages(*textCodes)
             b.setSelectUndeterminedTextLanguage(false)
             b.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT)
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -577,17 +579,17 @@ class PlayerActivity : Activity() {
         val p = engine?.player ?: return
         val currentAudio = engine?.selectedAudioFormat
 
-        val audioCn = if (wantAudio >= 0) {
+        val audioMatches = if (wantAudio >= 0) {
             applyTrackPick(p, C.TRACK_TYPE_AUDIO, wantAudio)
-            LangPrefs.isChinese(currentAudio?.language)
+            LangPrefs.matches(currentAudio?.language, App.audioLang)
         } else {
-            applyChineseAudio(p, currentAudio)
+            applyPreferredAudio(p, currentAudio, App.audioLang)
         }
 
         when {
             wantSub == SUB_OFF -> disableSubtitles(p)
             wantSub >= 0 -> applyTrackPick(p, C.TRACK_TYPE_TEXT, wantSub)
-            else -> applySubtitleDecision(p, audioCn)
+            else -> applySubtitleDecision(p, audioMatches)
         }
         refreshTrackInfo()
     }
@@ -627,22 +629,23 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun applyChineseAudio(p: Player, current: Format?): Boolean {
-        if (LangPrefs.isChinese(current?.language)) return true
+    private fun applyPreferredAudio(p: Player, current: Format?, lang: String): Boolean {
+        if (LangPrefs.matches(current?.language, lang)) return true
+        if (lang.isEmpty() || lang == LangPrefs.NONE) return false
 
-        val cnRefs = ArrayList<TrackRef>(2)
+        val refs = ArrayList<TrackRef>(2)
         for (g in groupsOf(p, C.TRACK_TYPE_AUDIO)) {
             for (i in 0 until g.length) {
                 val f = g.getTrackFormat(i)
-                if (LangPrefs.isChinese(f.language) || LangPrefs.isChineseText(f.label)) {
-                    cnRefs.add(TrackRef(g, i))
+                if (LangPrefs.matches(f.language, lang) || LangPrefs.matchesText(f.label, lang)) {
+                    refs.add(TrackRef(g, i))
                 }
             }
         }
 
-        if (cnRefs.isNotEmpty()) {
-            val supported = cnRefs.filter { it.group.isTrackSupported(it.index) }
-            val pool = supported.ifEmpty { cnRefs }
+        if (refs.isNotEmpty()) {
+            val supported = refs.filter { it.group.isTrackSupported(it.index) }
+            val pool = supported.ifEmpty { refs }
             val best = pool.minByOrNull { audioCost(it.group.getTrackFormat(it.index)) } ?: pool.first()
             if (!best.group.isTrackSelected(best.index)) {
                 overrideTrack(p, best.group, best.index)
@@ -651,7 +654,7 @@ class PlayerActivity : Activity() {
         }
 
         if (!anyTrackHasLanguage(p, C.TRACK_TYPE_AUDIO)) {
-            val pos = SourcePicker.chineseAudioPosition(currentSource())
+            val pos = SourcePicker.audioPosition(currentSource(), lang)
             if (pos >= 0) {
                 val g = groupsOf(p, C.TRACK_TYPE_AUDIO).firstOrNull() ?: return false
                 if (pos < g.length) {
@@ -672,15 +675,17 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun applySubtitleDecision(p: Player, audioIsChinese: Boolean) {
+    private fun applySubtitleDecision(p: Player, audioMatches: Boolean) {
         val mode = App.session.subtitleMode
         if (mode == 2) return
-        if (mode == 0 && audioIsChinese) return
+        if (mode == 0 && audioMatches) return
 
-        val ref = findChineseTextTrack(p) ?: return
+        val lang = App.subtitleLang
+        val ref = findTextTrack(p, lang) ?: return
         runCatching {
             val b = p.trackSelectionParameters.buildUpon()
-            b.setPreferredTextLanguages(*LangPrefs.PREFERRED)
+            val codes = LangPrefs.codesFor(lang)
+            if (codes.isNotEmpty()) b.setPreferredTextLanguages(*codes)
             b.setSelectUndeterminedTextLanguage(false)
             b.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT)
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -689,12 +694,14 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun findChineseTextTrack(p: Player): TrackRef? {
+    private fun findTextTrack(p: Player, lang: String): TrackRef? {
+        if (lang.isEmpty() || lang == LangPrefs.NONE) return null
+
         for (g in groupsOf(p, C.TRACK_TYPE_TEXT)) {
             for (i in 0 until g.length) {
                 if (!g.isTrackSupported(i)) continue
                 val f = g.getTrackFormat(i)
-                if (LangPrefs.isChinese(f.language) || LangPrefs.isChineseText(f.label)) {
+                if (LangPrefs.matches(f.language, lang) || LangPrefs.matchesText(f.label, lang)) {
                     return TrackRef(g, i)
                 }
             }
@@ -702,7 +709,7 @@ class PlayerActivity : Activity() {
 
         if (!anyTrackHasLanguage(p, C.TRACK_TYPE_TEXT)) {
             val pos = SourcePicker.subtitleStreams(currentSource())
-                .indexOfFirst { LangPrefs.isChineseStream(it) }
+                .indexOfFirst { LangPrefs.matchesStream(it, lang) }
             if (pos >= 0) {
                 val all = ArrayList<TrackRef>()
                 for (g in groupsOf(p, C.TRACK_TYPE_TEXT)) {
@@ -722,7 +729,7 @@ class PlayerActivity : Activity() {
         engine?.selectedAudioFormat?.let { f ->
             parts.add(
                 when {
-                    LangPrefs.isChinese(f.language) -> "国语"
+                    LangPrefs.matches(f.language, App.audioLang) -> App.audioLangLabel
                     !f.label.isNullOrEmpty() -> f.label!!
                     f.language.isNullOrEmpty() -> "原声"
                     else -> f.language!!.uppercase()
@@ -733,7 +740,7 @@ class PlayerActivity : Activity() {
         selectedTextFormat(p)?.let { f ->
             parts.add(
                 when {
-                    LangPrefs.isChinese(f.language) -> "中文字幕"
+                    LangPrefs.matches(f.language, App.subtitleLang) -> App.subtitleLangLabel
                     !f.label.isNullOrEmpty() -> f.label!!
                     else -> "字幕"
                 }

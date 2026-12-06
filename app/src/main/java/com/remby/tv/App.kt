@@ -16,9 +16,11 @@ import com.remby.tv.capability.RuntimeProfile
 import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.Repo
 import com.remby.tv.data.Session
+import com.remby.tv.settings.LanguagePref
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
 import com.remby.tv.settings.SubtitleSize
 import com.remby.tv.ui.home.HomeActivity
@@ -28,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.util.Locale
 
 class App : Application(), ImageLoaderFactory {
 
@@ -80,6 +83,27 @@ class App : Application(), ImageLoaderFactory {
         val posterPreset: PosterPreset get() = PosterPreset.from(session.posterPreset)
         val subtitleSize: SubtitleSize get() = SubtitleSize.from(session.subtitleSize)
         val subtitleFont: SubtitleFont get() = SubtitleFont.from(session.subtitleFont)
+        val subtitleColor: SubtitleColor get() = SubtitleColor.from(session.subtitleColor)
+
+        val systemLang: String
+            get() = Locale.getDefault().language.lowercase(Locale.US).ifEmpty { "en" }
+
+        val audioLang: String get() = session.audioLang ?: systemLang
+
+        val subtitleLang: String get() = session.subtitleLang ?: systemLang
+
+        val audioLangLabel: String
+            get() = LanguagePref.describe(session.audioLang, systemLang)
+
+        val subtitleLangLabel: String
+            get() = LanguagePref.describe(session.subtitleLang, systemLang)
+
+        val subtitleModeLabel: String
+            get() = when (session.subtitleMode) {
+                1 -> "一直开（${subtitleLangLabel}）"
+                2 -> "一直关"
+                else -> "自动（外语片开${subtitleLangLabel}）"
+            }
 
         val detailPosterHeightPx: Int get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight)
 

@@ -32,9 +32,11 @@ import com.remby.tv.data.Repo
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.data.TabOrder
 import com.remby.tv.net.LanBridge
+import com.remby.tv.settings.LanguagePref
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SourcePreset
+import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
 import com.remby.tv.settings.SubtitleSize
 import com.remby.tv.ui.common.allowOverflow
@@ -1928,8 +1930,9 @@ class HomeActivity : Activity() {
         val hidden = App.session.hiddenLibraryCount
         val tabLabel = if (hidden > 0) "顶部标签（已隐藏 $hidden 个）" else "顶部标签"
         val labels = arrayOf(
-            "字幕：${App.session.subtitleModeLabel}",
-            "字幕样式：${App.subtitleSize.label} / ${App.subtitleFont.label}",
+            "字幕：${App.subtitleModeLabel}",
+            "字幕样式：${App.subtitleSize.label} / ${App.subtitleFont.label} / ${App.subtitleColor.label}",
+            "默认音轨 / 字幕语言：${App.audioLangLabel} / ${App.subtitleLangLabel}",
             tabLabel,
             "标签顺序",
             "媒体库默认排序 / 筛选",
@@ -1943,20 +1946,22 @@ class HomeActivity : Activity() {
                 when (which) {
                     0 -> {
                         App.session.subtitleMode = (App.session.subtitleMode + 1) % 3
-                        toast("字幕：${App.session.subtitleModeLabel}")
+                        toast("字幕：${App.subtitleModeLabel}")
                     }
 
                     1 -> openSubtitleStyle()
 
-                    2 -> openTabVisibility()
+                    2 -> openLanguagePrefs()
 
-                    3 -> openTabOrder()
+                    3 -> openTabVisibility()
 
-                    4 -> openLibraryDefaults()
+                    4 -> openTabOrder()
 
-                    5 -> openAdvancedSettings()
+                    5 -> openLibraryDefaults()
 
-                    6 -> {
+                    6 -> openAdvancedSettings()
+
+                    7 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1967,10 +1972,60 @@ class HomeActivity : Activity() {
             .show()
     }
 
+    private fun openLanguagePrefs() {
+        val labels = arrayOf(
+            "默认音轨：${App.audioLangLabel}",
+            "默认字幕：${App.subtitleLangLabel}",
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("默认语言")
+            .setItems(labels) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> pickLanguage(isAudio = true)
+                    1 -> pickLanguage(isAudio = false)
+                }
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun pickLanguage(isAudio: Boolean) {
+        val values = LanguagePref.entries
+        val saved = if (isAudio) App.session.audioLang else App.session.subtitleLang
+        val current = values.indexOf(LanguagePref.from(saved))
+        val names = values.map { pref ->
+            if (pref == LanguagePref.SYSTEM) {
+                "${pref.label}（${LanguagePref.labelOf(App.systemLang)}）"
+            } else {
+                pref.label
+            }
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(if (isAudio) "默认音轨语言" else "默认字幕语言")
+            .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
+                val code = values[which].code
+                val stored = code.ifEmpty { null }
+                if (isAudio) App.session.audioLang = stored else App.session.subtitleLang = stored
+                dialog.dismiss()
+                toast(if (isAudio) "默认音轨：${App.audioLangLabel}" else "默认字幕：${App.subtitleLangLabel}")
+                reopenLanguagePrefs()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun reopenLanguagePrefs() {
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) openLanguagePrefs()
+        }
+    }
+
     private fun openSubtitleStyle() {
         val labels = arrayOf(
             "大小：${App.subtitleSize.label}",
             "字体：${App.subtitleFont.label}",
+            "颜色：${App.subtitleColor.label}",
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("字幕样式")
@@ -1979,9 +2034,27 @@ class HomeActivity : Activity() {
                 when (which) {
                     0 -> pickSubtitleSize()
                     1 -> pickSubtitleFont()
+                    2 -> pickSubtitleColor()
                 }
             }
             .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun pickSubtitleColor() {
+        val values = SubtitleColor.entries
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("字幕颜色")
+            .setSingleChoiceItems(
+                values.map { it.label }.toTypedArray(),
+                App.subtitleColor.ordinal,
+            ) { dialog, which ->
+                App.session.subtitleColor = values[which].name
+                dialog.dismiss()
+                toast("字幕颜色：${values[which].label}")
+                reopenSubtitleStyle()
+            }
+            .setNegativeButton("取消", null)
             .show()
     }
 
@@ -2111,9 +2184,12 @@ class HomeActivity : Activity() {
             append("低密度大屏：").append(display.lowDensityLarge).append('\n')
             append("选源：").append(App.sourcePreset.label).append('\n')
             append("海报：").append(App.posterPreset.label).append('\n')
-            append("字幕：").append(App.session.subtitleModeLabel)
+            append("字幕：").append(App.subtitleModeLabel)
                 .append("（").append(App.subtitleSize.label)
-                .append(" / ").append(App.subtitleFont.label).append("）\n")
+                .append(" / ").append(App.subtitleFont.label)
+                .append(" / ").append(App.subtitleColor.label).append("）\n")
+            append("默认语言：音轨 ").append(App.audioLangLabel)
+                .append("，字幕 ").append(App.subtitleLangLabel).append('\n')
             if (server != null) {
                 append("服务端：").append(server.kind.name)
                     .append("（图片需要 tag=").append(server.imageTagRequired)

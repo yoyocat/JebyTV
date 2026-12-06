@@ -30,10 +30,24 @@ enum class SubtitleFont(val label: String, val typeface: Typeface?) {
     }
 }
 
+enum class SubtitleColor(val label: String, val color: Int) {
+    WHITE("白色", Color.WHITE),
+    YELLOW("黄色", Color.YELLOW),
+    GREEN("绿色", Color.GREEN),
+    CYAN("青色", Color.CYAN),
+    PINK("粉色", Color.rgb(255, 170, 200)),
+    ;
+
+    companion object {
+        fun from(value: String?): SubtitleColor =
+            runCatching { valueOf(value ?: "") }.getOrDefault(WHITE)
+    }
+}
+
 object SubtitleStyle {
 
-    fun caption(font: SubtitleFont): CaptionStyleCompat = CaptionStyleCompat(
-        Color.WHITE,
+    fun caption(font: SubtitleFont, color: SubtitleColor): CaptionStyleCompat = CaptionStyleCompat(
+        color.color,
         Color.TRANSPARENT,
         Color.TRANSPARENT,
         CaptionStyleCompat.EDGE_TYPE_OUTLINE,
