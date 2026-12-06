@@ -14,6 +14,8 @@ local.properties
 toolchain/
 
 # ---- 调试过程产物：截图、界面 dump、临时下载 ----
+# build-tmp/ 整个目录都是临时产物（电视截图、uiautomator dump），不进版本库
+build-tmp/
 tools/*.png
 tools/*.xml
 tools/*.json
