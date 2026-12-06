@@ -42,6 +42,7 @@ import com.remby.tv.ui.common.doOnceAfterLayout
 import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.qrBitmap
+import com.remby.tv.ui.common.hideIme
 import com.remby.tv.ui.common.showIme
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
@@ -116,6 +117,20 @@ class HomeActivity : Activity() {
 
         /** 标签条让位/归位的滑动时长。和它自己淡入淡出用同一个值，看着是一个动作 */
         private const val BAR_ANIM_MS = 140L
+
+        /**
+         * 判断"卡片是否整张可见"时留的余量。
+         *
+         * 布局会做像素舍入：刚好贴边的那张卡，bottom 可能比可见区多 1px。
+         * 不留余量的话它会被判成不可见，然后被无意义地滚一下。
+         */
+        private const val VISIBLE_SLACK = 2
+
+        /**
+         * [afterLayoutOnce] 的兜底延迟：等这一帧画完还没轮到，就自己上。
+         * 48ms ≈ 三帧（60Hz），够布局跑完，又不至于让人等得出来。
+         */
+        private const val DEFER_FALLBACK_MS = 48L
     }
 
     /**
@@ -313,9 +328,11 @@ class HomeActivity : Activity() {
      *
      * 以前是这里的一个字段，Activity 一被系统回收（这台电视 heap 只有 128MB，
      * 开发者选项里还可能开着"不保留活动"），缓存就跟着没了 —— 从详情页返回时
-     * 整个列表重拉一遍，闪一下"正在加载…"，滚动位置也回到顶部。
+     * 整个列表重拉一遍、闪一下"正在加载…"、滚动位置也回到顶部。
+     *
+     * 搜索页也一样，key 是 `search:<关键词>`（见 [searchKey]）。以前它单独挂在这里，
+     * 所以"搜完点开一部片、返回"回来只剩一个空搜索框 —— 结果和位置全丢了。
      */
-    private val searchState = PageState()
     private var gridKey: String? = null
 
     /** 每个标签各自的排序 / 过滤，切走再回来还记得。key = TabItem.key */
@@ -348,6 +365,23 @@ class HomeActivity : Activity() {
 
     private var searchTerm = ""
     private var tabSwitchJob: Job? = null
+
+    /**
+     * 这一次的焦点进搜索框，是不是**用户要的**。
+     *
+     * 只由 [wakeSearchBox] 置真，焦点一离开输入框就清掉。
+     *
+     * 这个字段存在的理由：输入框是搜索页上第一个可聚焦的 View，而
+     * `ViewRootImpl.performTraversals` 在窗口第一次布局时会把焦点塞给第一个
+     * 可聚焦的 View。所以"搜完点开一部片、返回"回来，焦点会自己跑到输入框里、
+     * 键盘跟着弹 —— 那不是用户的选择。
+     *
+     * 以前靠"记一笔欠账 + 在正确时机抢回来"来治（pendingFocusRestore），
+     * 连着两版都没治好：抢的时机永远比系统晚一步，谁先谁后还依赖有没有下一帧。
+     * 现在改成**不给系统这个选项**：有结果时输入框不可聚焦（见
+     * [syncSearchBoxFocusable]），只有我们主动请它上来时才放开。
+     */
+    private var searchBoxWanted = false
 
     /**
      * 焦点是怎么进到标签条上的。见 [TabInput] 的注释。
@@ -524,8 +558,32 @@ class HomeActivity : Activity() {
         }
     }
 
+    /**
+     * 窗口重新拿到焦点。
+     *
+     * 这是"系统刚把焦点塞给某个 View"之后**第一个**可靠的时机。
+     * 正常情况下 [syncSearchBoxFocusable] 已经让系统选不到输入框了；
+     * 这里再兜一次：真落到输入框上、而用户并没有要打字的意思，就挪回列表。
+     *
+     * 一条不变量在两个地方守，比"算准谁先谁后"可靠 —— 之前两版都栽在
+     * 抢时机的顺序上，而那个顺序取决于有没有下一帧，本来就不可控。
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val cur = currentFocus
+        if (cur != null && isInside(cur, etSearch) && !searchBoxWanted) {
+            bounceOffSearchBox()
+        }
+    }
+
     /** 去详情页/播放器时把菜单收掉，回来别留一个孤零零的面板挂着 */
     override fun onPause() {
+        // 离开这一页时把滚动位置再记一次。滚动监听一直在记，这里只是兜底：
+        // 内容被重新布局过（补页、换显示档位）之后，偏移可能变了。
+        rememberGridScroll()
+        rememberSearchScroll()
+
         // 焦点不用在这里记：全局焦点监听（recordFocus）一直在维护 navFocus。
         // 以前是 onPause 现取 currentFocus，但起 Activity 的过程中它可能已经是
         // null，实测第二次就取不到，只好在 openItem 里再补记一份 —— 现在不需要了。
@@ -587,7 +645,18 @@ class HomeActivity : Activity() {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // 进了合集/剧集里 → 先退一层
             if (popDrill()) return true
-            // 在分类/搜索页 → 回首页，而不是直接退出应用
+
+            // 焦点还在内容区（卡片上 / 搜索框里）→ 先退回**这一页自己的标签**，
+            // 不换页。用户按返回多半是"想从列表里出来"，不是"想换个库"；
+            // 直接从"电影"跳到"首页"等于把他刚看的那一页丢了。
+            val onTabs = currentFocus?.let { isInside(it, rvTabs) } == true
+            if (!onTabs && currentTab.key != TAB_HOME) {
+                // focusTab 只摆焦点、不切页（它标成 PlacedByUs，不会触发切页）
+                focusTab(currentTabIndex)
+                return true
+            }
+
+            // 焦点已经在标签上了 → 再按一次才回首页，而不是直接退出应用
             if (currentTab.key != TAB_HOME) {
                 switchTab(homeTabIndex())
                 focusTab(homeTabIndex())
@@ -666,7 +735,9 @@ class HomeActivity : Activity() {
                 if (!isInside(f, rvSearch)) return false
                 val pos = itemPosition(rvSearch, f)
                 if (pos >= 0 && pos !in 0 until gridSpan) return false
-                etSearch.requestFocus()
+                // 有结果时输入框默认不可聚焦（见 [syncSearchBoxFocusable]），
+                // 要走这一条必须先把那扇门打开
+                wakeSearchBox()
                 return true
             }
 
@@ -749,11 +820,24 @@ class HomeActivity : Activity() {
             onLoadMore = { loadMoreGrid() },
         )
         rvGrid.layoutManager = GridLayoutManager(this, gridSpan)
+        // 滚动位置由 PageStore 里那一份锚点负责，RecyclerView 自己存在 Bundle 里的
+        // 那份是多余的，而且两套一起还原会打架（它会在我们还原完之后再滚一次）。
+        rvGrid.isSaveEnabled = false
         rvGrid.adapter = gridAdapter
         rvGrid.itemAnimator = null
         rvGrid.setHasFixedSize(true)
         allowScaledOverflow(rvGrid)
         setupAutoHideBar(rvGrid)
+        // 滚动到哪儿了，随手记在**这一页**上。
+        //
+        // 不靠"离开时再记"：那要求 Activity 被销毁前还能读到列表布局，
+        // 而实测（"不保留活动"开着）点开一集再返回，列表就是停在第一排 ——
+        // 离开那一刻根本没记上。滚一下就记，什么时候走都不怕。
+        rvGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) rememberGridScroll()
+            }
+        })
     }
 
     private fun setupSearch() {
@@ -762,21 +846,44 @@ class HomeActivity : Activity() {
             onLoadMore = { if (currentTab.key == TAB_SEARCH) loadSearchPage(reset = false) },
         )
         rvSearch.layoutManager = GridLayoutManager(this, gridSpan)
+        // 和网格同一套理由：滚动位置由 PageStore 负责，别让 RecyclerView
+        // 再从 Bundle 里还原一份来打架
+        rvSearch.isSaveEnabled = false
         rvSearch.adapter = searchAdapter
         rvSearch.itemAnimator = null
         rvSearch.setHasFixedSize(true)
         allowScaledOverflow(rvSearch)
         setupAutoHideBar(rvSearch)
+        rvSearch.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy != 0) rememberSearchScroll()
+            }
+        })
+
+        // 重建回来：把上次搜的词填回输入框。
+        // 必须在挂 TextWatcher **之前**填 —— 否则会触发一次 afterTextChanged，
+        // 一防抖就又搜一遍、把刚还原的列表重置掉。
+        if (searchTerm.isNotEmpty()) etSearch.setText(searchTerm)
+        // 输入框什么时候能被聚焦，交给这一个开关决定（见 [syncSearchBoxFocusable]）。
+        // 这里必须先摆一次：此刻列表还空着，它是可聚焦的 —— 系统在窗口第一次布局时
+        // 会把焦点塞给它，键盘跟着弹。等到列表从缓存放回来，[syncSearchBoxFocusable]
+        // 会把它关上，那之后系统就没有"塞给输入框"这个选项了。
+        syncSearchBoxFocusable()
 
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 val term = s?.toString()?.trim().orEmpty()
+                // 焦点正握在输入框里、而且内容在变 —— 这是用户在打字。
+                // 记下来，[applyFocus] 才不会把焦点从他手里抢走
+                if (etSearch.isFocused) searchBoxWanted = true
                 etSearch.removeCallbacks(searchTick)
                 if (term.isEmpty()) {
                     resetSearch()
                     searchAdapter.clear()
+                    // 列表清空了：输入框又成了页面上唯一能停的地方
+                    syncSearchBoxFocusable()
                     showSearchIdle()
                     return
                 }
@@ -800,6 +907,10 @@ class HomeActivity : Activity() {
 
         // 遥控器选中搜索框不会自动弹键盘，得自己叫一下
         etSearch.autoIme()
+        // 点一下也算"我要打字"：先把它请成可聚焦、再把焦点给它（键盘由 autoIme 的
+        // 焦点回调弹）。默认不可聚焦时，光靠 autoIme 里那个点击回调弹不出来 ——
+        // 它走 requestIme，而 requestIme 第一句就是 `if (!isFocused) return`
+        etSearch.setOnClickListener { wakeSearchBox() }
 
         // 手机扫码输入片名。★ 回调在后台线程，改 UI 必须切回主线程
         searchBridge.onSubmit = { form ->
@@ -854,6 +965,60 @@ class HomeActivity : Activity() {
 
     private fun hideSearchIdle() {
         if (searchIdle.visibility != View.GONE) searchIdle.hide()
+    }
+
+    /**
+     * 输入框现在能不能被聚焦 —— 一处判断，别处不许再单独开关它。
+     *
+     * 规则只有一条：**页面上有结果的时候，输入框不可聚焦**。
+     *
+     * 为什么非得这样：`etSearch` 是搜索页里第一个可聚焦的 View，而
+     * `ViewRootImpl.performTraversals` 在窗口第一次布局时会把焦点塞给"第一个
+     * 可聚焦的 View"。所以"搜完点开一部片、返回"回来，焦点自己就落到输入框上，
+     * 键盘跟着弹。这不是时序问题，是**布局顺序**决定的 —— 抢多少次都没用，
+     * 唯一稳的办法是让它没资格接。
+     *
+     * 没有结果时照旧可聚焦：那时用户进搜索页就是要打字，焦点落在这里正好。
+     * 用户在有结果时按 ↑ 想改关键词，走 [wakeSearchBox] 临时放开。
+     */
+    private fun syncSearchBoxFocusable() {
+        // "正在搜/已经搜出东西"都不许系统把焦点塞进输入框 —— 用户这会儿是来看列表的。
+        // 只有"这一页还空着"（没词、也没结果）才放开，那时他进来就是要打字
+        val want = searchBoxWanted || (searchTerm.isEmpty() && searchAdapter.isEmpty())
+        if (etSearch.isFocusable == want) return
+        // 焦点正握在它手里时别动这个开关：setFocusable(false) 会顺手 clearFocus，
+        // 用户打到一半的字就断了。等他离开输入框，全局焦点监听会再算一次
+        if (!want && etSearch.isFocused) return
+        etSearch.isFocusable = want
+    }
+
+    /**
+     * 把焦点交给搜索框 —— 只有"用户要打字"时才调用。
+     *
+     * 调用点只有两个：在没有结果的搜索页上（[focusPageContainer]），
+     * 以及在结果列表第一行按 ↑（[handleUpFromContent]）。
+     */
+    private fun wakeSearchBox() {
+        searchBoxWanted = true
+        syncSearchBoxFocusable()
+        // 没接住（页面还没显示出来）：别留着一扇开着的门
+        if (etSearch.requestFocus()) return
+        searchBoxWanted = false
+        syncSearchBoxFocusable()
+    }
+
+    /**
+     * 焦点跑到输入框里了，但用户没这个意思 —— 挪回列表，顺手把键盘收掉。
+     *
+     * 这是最后一道保险：[syncSearchBoxFocusable] 已经让系统无从选它，
+     * 但万一哪条路径绕过去了（比如某个还没发现的 `requestFocus`），
+     * 在窗口拿到焦点时兜一次，用户就不会对着一个弹出来的键盘发愣。
+     */
+    private fun bounceOffSearchBox() {
+        etSearch.hideIme()
+        val idx = firstFullyVisible(rvSearch)
+        if (idx >= 0 && focusCardAt(rvSearch, idx)) return
+        applyFocus(force = true)
     }
 
     /**
@@ -1160,6 +1325,17 @@ class HomeActivity : Activity() {
         return PageStore.get(tabGridKey(tab))?.items?.isNotEmpty() == true
     }
 
+    /**
+     * 搜索页缓存的 key：一个关键词一份列表。
+     *
+     * 以前搜索页的状态挂在 Activity 字段上，点开一部片再返回（Activity 被回收）
+     * 就只剩一个空搜索框 —— 结果、滚动位置全丢。现在和标签页一样放进 [PageStore]。
+     */
+    private fun searchKey(term: String): String = "search:$term"
+
+    /** 当前搜索结果那一页的 key。还没输关键词时是 null（没有"空关键词"这一页） */
+    private fun searchPageKey(): String? = searchTerm.takeIf { it.isNotEmpty() }?.let(::searchKey)
+
     /** 标签页缓存的 key。gridSpec 和 hasCachedGrid 必须用同一份拼法 */
     private fun tabGridKey(tab: TabItem): String {
         val sort = sortOf(tab.key)
@@ -1231,12 +1407,67 @@ class HomeActivity : Activity() {
         currentTabIndex = index
         drillStack.clear()
         // 换了一个标签就是另一份列表，没有"回到原来那张卡"可言：
-        // 焦点还在标签条上（用户正在挑标签）就别动它，否则落到这一页第一张
-        navFocus = if (keepTabFocus) null else FocusTarget(Slot.GRID)
+        // 焦点还在标签条上（用户正在挑标签）就别动它，否则落到这一页第一张。
+        navFocus = if (keepTabFocus) null else initialFocusFor(currentTab)
         tabAdapter.setSelected(index)
         // 焦点还在标签条上时别抢（用户本来就是在挑标签）
         showCurrentPage(forceFocus = !keepTabFocus)
         if (keepTabFocus) focusTab(index) else allowTabFocus(false)
+    }
+
+    /**
+     * 刚切到这一页时，焦点该落在哪儿。
+     *
+     * 网格是"这一页的第一张"：换库、钻进一层都是另一份列表，本来就该从头开始。
+     *
+     * 搜索页不一样 —— 结果列表不会因为切标签而重建，用户可能正滚在中间。
+     * 这里给**现在整张看得见的第一张**，焦点落在原处、一下都不滚；
+     * 给"第 0 张"的话那张卡在屏幕上方看不见，[settleFocus] 为了够着它
+     * 会把整页拉回顶部 —— 就是用户说的"跳回去了"。
+     * 一条结果都没有时给第 0 张：[resolveFocus] 见列表是空的会跳过这一档，
+     * 焦点退回输入框。
+     */
+    private fun initialFocusFor(tab: TabItem): FocusTarget {
+        if (tab.key != TAB_SEARCH) return FocusTarget(Slot.GRID)
+        val pos = firstFullyVisible(rvSearch)
+        return FocusTarget(Slot.SEARCH, if (pos >= 0) searchAdapter.itemAt(pos)?.id else null)
+    }
+
+    /**
+     * 这一块现在**整张**都看得见的第一条是第几条；一条都看不见返回 -1。
+     *
+     * 从 [LinearLayoutManager.findFirstVisibleItemPosition] 往后找：被顶边裁掉一半
+     * 的那一排也算"可见"，可焦点落上去就停在屏幕外了（见 [fullyVisible]）。
+     */
+    private fun firstFullyVisible(rv: RecyclerView): Int {
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return -1
+        val first = lm.findFirstVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION) return -1
+        val last = lm.findLastVisibleItemPosition()
+        for (i in first..last) if (fullyVisible(rv, i)) return i
+        return -1
+    }
+
+    /**
+     * 等这一帧布局完再干活。
+     *
+     * 为什么不能只用 [doOnceAfterLayout]：它挂在 pre-draw 上，而 pre-draw 只有在
+     * **下一帧真的画**的时候才会派发。窗口静止时（返回一个内容没变化的页面就是
+     * 这种情况）可能压根没有下一帧，监听器就一直挂着 —— 焦点还原被静默吞掉。
+     * 实测日志里就是这样：`apply ... hit=Hit(SEARCH, 0)` 之后本该出现的
+     * `settle` 那行根本没打印，焦点留在输入框上。
+     *
+     * 所以再挂一个 postDelayed 兜底：谁先到谁干活，另一个自己退出。
+     */
+    private fun afterLayoutOnce(v: View, action: () -> Unit) {
+        var done = false
+        val run = Runnable {
+            if (done) return@Runnable
+            done = true
+            action()
+        }
+        v.doOnceAfterLayout { run.run() }
+        v.postDelayed(run, DEFER_FALLBACK_MS)
     }
 
     private fun focusTab(index: Int) {
@@ -1248,7 +1479,7 @@ class HomeActivity : Activity() {
         allowTabFocus(true)
         rvTabs.post {
             rvTabs.scrollToPosition(index)
-            if (!focusTabAt(index)) rvTabs.doOnceAfterLayout { focusTabAt(index) }
+            if (!focusTabAt(index)) afterLayoutOnce(rvTabs) { focusTabAt(index) }
         }
     }
 
@@ -1295,6 +1526,15 @@ class HomeActivity : Activity() {
             // 放在这里而不是 onPause：起 Activity 的过程中 currentFocus 可能已经是
             // null（实测第二次就取不到），而焦点变化是**一定**会发生的。
             recordFocus(newFocus)
+
+            // 焦点离开输入框：把那扇门关回去（见 [syncSearchBoxFocusable]）。
+            // 不关的话，用户在有结果的列表上按 ↑ 改完词、再按 ↓ 回到列表，
+            // 输入框会一直保持"可聚焦"，下一次系统分配焦点时又能选中它 ——
+            // 那正是"返回后键盘自己弹出来"的来源。
+            if (searchBoxWanted && (newFocus == null || !isInside(newFocus, etSearch))) {
+                searchBoxWanted = false
+                syncSearchBoxFocusable()
+            }
 
             // 下拉菜单算工具条的一部分：菜单是从这条上掉下来的，
             // 焦点进了菜单就把整条淡下去，看着像两块互不相干的东西
@@ -1534,6 +1774,32 @@ class HomeActivity : Activity() {
     private fun isHomeTab(): Boolean = drillStack.isEmpty() && currentTab.key == TAB_HOME
 
     /**
+     * 这一页该不该把标签条让出去。
+     *
+     * 判据和 [setupAutoHideBar] 一致：滚过整整一行就让位。区别是这里要在
+     * **布局之前**就定下来 —— 因为标签条的显隐会改变 `content` 的高度，
+     * 而高度决定"最底下那一排卡算不算可见"。
+     *
+     * 只在"退回这一页、而且位置真的要还原"时保持让位；换标签进来是另一份列表、
+     * 会滚回顶部，标签条该回来。钻进剧集时不藏（那一条是面包屑）。
+     */
+    private fun barShouldHide(): Boolean {
+        if (drillStack.isNotEmpty()) return false
+        val search = currentTab.key == TAB_SEARCH
+        val st = if (search) {
+            searchPageKey()?.let { PageStore.get(it) }
+        } else {
+            gridSpec()?.let { PageStore.get(it.key) }
+        } ?: return false
+        val first = st.scrollFirst
+        if (first == PageState.NO_POSITION || first < gridSpan) return false
+        // 用 PageStore 里那份列表判 id 在不在，不用适配器：重建时适配器还是空的，
+        // 而这时候正是最需要判对的时候
+        val slot = if (search) Slot.SEARCH else Slot.GRID
+        return isReturningTo(slot) { id -> st.items.any { it.id == id } }
+    }
+
+    /**
      * 换页面，然后把焦点摆好。
      *
      * 焦点统一在**这里**收口：以前切标签、钻进一层、退回一层、重建各自
@@ -1550,10 +1816,15 @@ class HomeActivity : Activity() {
     }
 
     private fun renderCurrentPage() {
-        // 换页时标签条一律先回来：新页面是停在顶上的，没有"滚下去了"这回事。
-        // 不加这一句，从滚到一半的网格切到首页，标签条会一直藏着 ——
-        // 首页是横向的两排，永远不会再触发"滚回顶上"
-        setBarHidden(false)
+        // 换页时标签条要不要让位。
+        //
+        // 以前这里无条件 `setBarHidden(false)`（"新页面是停在顶上的"），
+        // 但"退回到一个滚到中间的页面"不是新页面：标签条一放回来，`content`
+        // 立刻矮掉一整条标签条的高度，最底下那一排卡就被裁掉半截 ——
+        // 而那一排上正好是用户刚点开的片子。[fullyVisible] 判它不可见，
+        // 于是被 scrollToPosition + centerVertically 拽到屏幕中间。
+        // 实测：电影标签滚到底 → 点开一部 → 返回 → 卡片跑到屏幕正中间。
+        setBarHidden(barShouldHide())
 
         val drill = drillStack.lastOrNull()
         // 问候语撤了（位置让给"搜索"）。这个 TextView 只在下钻进合集/剧集时
@@ -1572,6 +1843,10 @@ class HomeActivity : Activity() {
             searchQrJob?.cancel()
             searchBridge.stop()
             hideSearchIdle()
+            // 离开搜索页就把输入框那扇门关上：它可能是在搜索页上被我们请开的
+            // （用户按 ↑ 回到输入框），留着开着，别的页面上系统就可能把焦点塞进去
+            searchBoxWanted = false
+            syncSearchBoxFocusable()
         }
 
         if (drill == null) {
@@ -1600,12 +1875,10 @@ class HomeActivity : Activity() {
                     pageHome.hide()
                     rvGrid.hide()
                     pageSearch.show()
-                    if (searchAdapter.isEmpty()) {
-                        showSearchIdle()
-                    } else {
-                        hideStatus()
-                        hideSearchIdle()
-                    }
+                    renderSearchPage()
+                    // 这一页画完了才知道该不该让输入框可聚焦 —— 放在这里一次算清，
+                    // 比在 renderSearchPage 每个 return 前各写一遍可靠
+                    syncSearchBoxFocusable()
                     return
                 }
             }
@@ -1615,6 +1888,56 @@ class HomeActivity : Activity() {
         pageSearch.hide()
         rvGrid.show()
         showGridPage()
+    }
+
+    /**
+     * 画搜索页。
+     *
+     * 结果列表挂在 [PageStore] 上（key = `search:<关键词>`），所以"搜完点开一部片、
+     * 返回"和"Activity 被回收后重建"这两种情况都能把列表原样放回来 ——
+     * 以前只看适配器空不空，空就画空闲层（二维码），用户回来看到的是一个空搜索框。
+     */
+    private fun renderSearchPage() {
+        val key = searchPageKey()
+        if (key == null) {
+            // 还没输关键词：空闲层（手机扫码 / 遥控器打字提示）
+            if (searchAdapter.isEmpty()) showSearchIdle() else hideSearchIdle()
+            return
+        }
+        val st = PageStore.get(key)
+        if (st == null) {
+            // 有词没缓存：进程被杀过（Bundle 活着但进程没了），重搜一遍
+            hideSearchIdle()
+            loadSearchPage(reset = true)
+            return
+        }
+        if (st.items.isNotEmpty()) {
+            // 适配器里已经有就是"切了个标签又切回来"：一下都别动，
+            // 列表还在原来的位置上（pageSearch 只是 GONE 了一下，布局没变）
+            if (searchAdapter.itemCount == 0) {
+                searchAdapter.submit(st.items)
+                // 列表是刚从缓存放回来的，位置得自己还回去 ——
+                // RecyclerView 那份 Bundle 状态被我们关了（见 setupSearch）。
+                // 这里不看"是不是从下一层退回来"：只要重新灌了一次列表，
+                // 就得回到上次那个位置，否则用户看到的永远是顶部
+                restoreSearchScroll(mayRestore = false)
+            }
+            hideStatus()
+            hideSearchIdle()
+            // 被服务端截断了才提示"试试更具体的关键词"
+            if (st.next >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
+            return
+        }
+        // 有词、有缓存、但一条结果都没有
+        hideSearchIdle()
+        if (st.done) {
+            // 上次就搜过了、确实没结果：把结论摆回去，别让用户对着空屏发呆
+            showStatus("没有找到「$searchTerm」")
+        } else {
+            // 请求还没回来（或者被 resetTransient 打断了）：接着要
+            showStatus("正在搜索…")
+            loadSearchPage(reset = false)
+        }
     }
 
     private fun gridSpec(): GridSpec? {
@@ -1658,7 +1981,10 @@ class HomeActivity : Activity() {
             loadGrid(spec, reset = true)
         } else {
             gridAdapter.submit(st.items)
-            if (switched) rvGrid.scrollToPosition(0)
+            // 退回来时把整页滚回离开时的位置；没记过位置才从头开始。
+            // 以前这里一律 scrollToPosition(0)，再靠 applyFocus 把卡片滚回视野 ——
+            // 结果整页被"重新居中"，看着就是这张卡自己挪了位置。
+            if (switched && !restoreGridScroll()) rvGrid.scrollToPosition(0)
             showGridStatus(st)
             applyFocus()
             // 缓存是进程级的，可能停在上一个 Activity 被销毁时的半页数据上：
@@ -1716,8 +2042,11 @@ class HomeActivity : Activity() {
     /**
      * 把某一项滚到竖直方向的中间（到底/到顶时会被 clamp，不会滚出空档）。
      *
-     * 用在"退回来时回到原来那张卡"：只保证可见的话，卡片会贴在顶边或底边，
-     * 看着像是列表被跳到了头/尾。
+     * 只在"卡片本来不在屏幕上、必须滚过去才看得见"时用：几十集里退回来，
+     * 光 [RecyclerView.scrollToPosition] 会让它贴着顶边，看着像是列表被跳到了头。
+     *
+     * **不要**用它去摆一张已经在屏幕上的卡 —— 那会把整页重新居中，
+     * 用户看到的就是"这张卡自己挪了位置"。
      */
     private fun centerVertically(rv: RecyclerView, pos: Int) {
         val v = rv.findViewHolderForAdapterPosition(pos)?.itemView ?: return
@@ -1728,6 +2057,103 @@ class HomeActivity : Activity() {
         // 差几个像素不值得动，免得每次返回都轻微抖一下
         if (dy > 4 || dy < -4) rv.scrollBy(0, dy)
     }
+
+    /**
+     * 记住某个列表现在滚到哪儿了。
+     *
+     * 主调用点是滚动监听（见 [setupGrid] / [setupSearch]）：滚一下就记，
+     * 不依赖"离开时还来得及"。[onPause] 再补一次，兜住"滚动之后内容被重新布局、
+     * 偏移变了"这种情况。
+     *
+     * 存"第一个可见条目 + 它相对内容区顶边的偏移"，而不是滚动了多少像素：
+     * 卡片尺寸跟着显示档位变，绝对像素换台电视就不对了。
+     *
+     * @param key 这一页在 [PageStore] 里的 key。null（比如搜索框是空的）就什么都不记
+     */
+    private fun rememberScroll(rv: RecyclerView, key: String?) {
+        if (key == null) return
+        if (rv.childCount == 0) return
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return
+        val first = lm.findFirstVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION) return
+        val v = lm.findViewByPosition(first) ?: return
+        val st = PageStore.get(key) ?: return
+        // 网格没有 ItemDecoration，所以 top 就是条目本身的上边；减去 paddingTop
+        // 之后正好是 scrollToPositionWithOffset 要的那个坐标系
+        val off = v.top - rv.paddingTop
+        if (st.scrollFirst == first && st.scrollOffset == off) return
+        st.scrollFirst = first
+        st.scrollOffset = off
+    }
+
+    /**
+     * 把某个列表滚回上次离开时的位置。
+     *
+     * 用 [LinearLayoutManager.scrollToPositionWithOffset] 而不是 `scrollBy`：
+     * 这会儿数据刚 submit、子 View 还没布局出来，`scrollBy` 那一刻无处可滚。
+     * 它只是挂一个"下一帧从这里开始布局"的待办，正好。
+     *
+     * @param mayRestore 只有"退回这一页"才允许还原（见 [isReturningTo]）。
+     *                   从别的标签切过来时焦点目标是上一个库的卡，
+     *                   把这一页还原到半中间反而会把它挤出屏幕。
+     * @return 有没有真的挂上。没有就说明这一页没记过位置（第一次进来），
+     *         调用方该退回"从头开始"。
+     */
+    private fun restoreScroll(
+        rv: RecyclerView,
+        key: String?,
+        slot: Slot,
+        adapter: GridAdapter,
+        mayRestore: Boolean = true,
+    ): Boolean {
+        if (key == null) return false
+        if (mayRestore && !isReturningTo(slot, adapter)) return false
+        val st = PageStore.get(key) ?: return false
+        if (st.scrollFirst == PageState.NO_POSITION) return false
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return false
+        lm.scrollToPositionWithOffset(st.scrollFirst, st.scrollOffset)
+        return true
+    }
+
+    private fun rememberGridScroll() = rememberScroll(rvGrid, gridKey)
+
+    private fun restoreGridScroll(): Boolean =
+        restoreScroll(rvGrid, gridKey, Slot.GRID, gridAdapter)
+
+    private fun rememberSearchScroll() = rememberScroll(rvSearch, searchPageKey())
+
+    private fun restoreSearchScroll(mayRestore: Boolean = true): Boolean =
+        restoreScroll(rvSearch, searchPageKey(), Slot.SEARCH, searchAdapter, mayRestore)
+
+    /**
+     * 这两个列表共用"整页位置"这套还原机制（都挂在 [PageStore] 上）；
+     * 首页那两排是横向的、且没有分页缓存，不参与。
+     */
+    private fun restoreScrollFor(slot: Slot): Boolean = when (slot) {
+        Slot.GRID -> restoreGridScroll()
+        Slot.SEARCH -> restoreSearchScroll()
+        else -> false
+    }
+
+    /**
+     * 这次显示，是不是"从下一层退回来"（或者 Activity 重建还原）。
+     *
+     * 判据是 [navFocus] 指着这一页上的某张卡：钻进一层时它被改成"网格第一张"
+     * （没有 itemId），只有退回、以及 Activity 重建还原，才会带着 id。
+     * 还得真在这一页里 —— 从别的标签切过来时那个 id 属于上一个库，找不到。
+     *
+     * @param contains 这个 id 在不在这一页里。传适配器的用适配器，传缓存的用缓存
+     *                 （见 [barShouldHide]：它要在适配器还没填上时就能判）
+     */
+    private fun isReturningTo(slot: Slot, contains: (String) -> Boolean): Boolean {
+        val f = navFocus ?: return false
+        if (f.slot != slot) return false
+        val id = f.itemId ?: return false
+        return contains(id)
+    }
+
+    private fun isReturningTo(slot: Slot, adapter: GridAdapter): Boolean =
+        isReturningTo(slot) { adapter.indexOfId(it) >= 0 }
 
     // ------------------------------------------------------------ 钻进合集 / 剧集
 
@@ -1749,6 +2175,10 @@ class HomeActivity : Activity() {
         // 所以这里不用再"提前记一份"。但 Drill 得自己存一份：
         // 钻进一层之后 navFocus 会被改成"网格第一张"，原来的落点就没了。
         val slot = slotOfFocusedView()
+        // 另外在**这一页**上钉一个"用户点开的是哪张"。
+        // 这是返回时焦点该落在哪儿的最终依据：写在点击这一刻，不经过焦点事件，
+        // 之后谁也改不掉（见 [PageState.openedId] 和 [openedTarget]）。
+        currentPageKey()?.let { PageStore.get(it)?.openedId = item.id }
         when {
             item.type.equals("Series", true) -> pushDrill(
                 Drill(
@@ -1818,6 +2248,9 @@ class HomeActivity : Activity() {
 
     private fun startSearch(term: String) {
         if (currentTab.key != TAB_SEARCH) return
+        // 换词了：上一个词的缓存作废（连同还在跑的请求一起取消）。
+        // 同一个词重复提交则留着 —— 用户可能只是想刷新一下
+        if (term != searchTerm) PageStore.dropWhere { it.startsWith("search:") && it != searchKey(term) }
         searchTerm = term
         searchAdapter.clear()
         tvSearchHint.hide()
@@ -1826,38 +2259,59 @@ class HomeActivity : Activity() {
     }
 
     private fun resetSearch() {
-        searchState.job?.cancel()
-        searchState.loading = false
-        searchState.items.clear()
-        searchState.next = 0
-        searchState.total = 0
-        searchState.done = false
+        // 清空输入框 = 放弃这次搜索：结果、滚动位置、在跑的请求一起扔掉。
+        // 不扔的话 PageStore 里会攒下一堆没人再用的 `search:<词>`，
+        // 把标签页的名额挤掉（见 PageStore.MAX_PAGES）。
+        searchTerm.takeIf { it.isNotEmpty() }?.let { term ->
+            PageStore.dropWhere { it == searchKey(term) }
+        }
         searchTerm = ""
         tvSearchHint.hide()
     }
 
     private fun loadSearchPage(reset: Boolean) {
         if (currentTab.key != TAB_SEARCH || searchTerm.isEmpty()) return
+        val key = searchKey(searchTerm)
+        val st = PageStore.pageFor(key, key)
         loadPages(
-            st = searchState,
+            st = st,
             reset = reset,
             loadingText = "正在搜索…",
             fetch = { start -> App.repo.search(searchTerm, start, PAGE_SIZE) },
             apply = { added, wasReset ->
                 if (currentTab.key != TAB_SEARCH) return@loadPages
-                if (wasReset) searchAdapter.submit(searchState.items)
-                else searchAdapter.append(added)
+                // 同 key 也可能被换成了另一份 PageState（改设置后的 refreshAll）：
+                // 旧协程回来时别把旧结果盖到新列表上
+                if (searchPageKey() != key || PageStore.get(key) !== st) return@loadPages
+                if (wasReset) searchAdapter.submit(st.items) else searchAdapter.append(added)
+                // 有结果了：输入框从此不该再被系统选中（见 [syncSearchBoxFocusable]）
+                syncSearchBoxFocusable()
                 // 服务端一次最多给 SEARCH_CAP 条。游标到了这个数就说明"被截断了"，
                 // 用 total 判断不准：total 是命中总数，永远大于上限
-                if (searchState.next >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
-                if (searchState.items.isEmpty()) {
+                if (st.next >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
+                if (st.items.isEmpty()) {
                     showStatus("没有找到「$searchTerm」")
                 } else {
                     hideStatus()
+                    // 结果回来了，把"扫码/输入"那块空闲层收掉。
+                    // 少了这一句，从空闲层进来再搜的时候二维码会一直压在结果上面，
+                    // 焦点还会落在它身上（实测日志：20 条结果已经在了，
+                    // 焦点却在一个 LinearLayout 上）。
+                    hideSearchIdle()
+                    // 只在"重新来过"时收拾：
+                    //  · 位置还回去 —— 重建后重搜同一个词，旧锚点还在；
+                    //    全新的词锚点是 NO_POSITION，白跑一次而已。
+                    //  · 焦点落回卡片 —— 第一页到了，它终于有地方可落。
+                    // 翻下一页（reset=false）什么都不做：用户正看着呢，
+                    // 这时候再 applyFocus 有可能把列表拽走。
+                    if (wasReset) {
+                        restoreSearchScroll(mayRestore = false)
+                        applyFocus()
+                    }
                 }
             },
             onError = { e ->
-                if (currentTab.key == TAB_SEARCH) {
+                if (searchPageKey() == key) {
                     if (reset) showStatus(friendly(e)) else toast("加载更多失败，稍后再试")
                 }
             },
@@ -2073,10 +2527,18 @@ class HomeActivity : Activity() {
      *              标签条上"之后：总得把它送回内容区，哪怕不知道是哪一张。
      */
     private fun applyFocus(force: Boolean = false) {
-        // 菜单开着 / 正在输入：这时候的焦点是用户的，别抢
+        // 菜单开着：这时候的焦点是用户的，别抢
         if (topMenuShowing()) return
         val cur = currentFocus
-        if (cur != null && isInside(cur, etSearch)) return
+        // 焦点在搜索框里：只有**用户要打字**的时候才让路（见 [searchBoxWanted]）。
+        //
+        // 系统在窗口第一次布局时也会把焦点塞进输入框 —— 那不是用户的选择，
+        // 是布局顺序决定的（etSearch 是搜索页第一个可聚焦的 View）。以前靠
+        // "记一笔欠账再抢回来"对付它，连着两版都没治好：抢的时机永远比系统晚，
+        // 而那个时机取决于有没有下一帧，本来就不可控。
+        // 现在输入框在有结果时压根不可聚焦（见 [syncSearchBoxFocusable]），
+        // 这条守卫只管"用户真的在打字"这一种情况。
+        if (cur != null && isInside(cur, etSearch) && searchBoxWanted) return
         // 焦点在标签条上说明用户正在挑标签（或者我们刚摆上去），别抢。
         // 只有在"换页 / 还原"这种明确要动焦点的时候（force）才越过这一条。
         if (!force && cur != null && isInside(cur, rvTabs)) return
@@ -2091,30 +2553,103 @@ class HomeActivity : Activity() {
         }
 
         val rv = recyclerOf(hit.slot) ?: return
-        // 已经在它身上就什么都别做。
-        // 这条是给"滚到底自动加载下一页"用的：数据一到就会走到这里，
-        // 那时候再滚一次会把用户手上的那张卡拽到屏幕中间。
-        if (isCardFocused(rv, hit.index)) return
+        // 已经在它身上、而且整张都在屏幕上 —— 什么都别做。
+        // 只判"焦点在它身上"不够：RecyclerView 会把被底边裁掉一半的那一排
+        // 也布局出来，`requestFocus()` 照样返回 true，于是焦点框停在屏幕外。
+        // 实测表现就是"点开一集、返回之后焦点掉到最底下那排看不见的卡上"。
+        if (isCardFocused(rv, hit.index) && fullyVisible(rv, hit.index)) return
+        if (fullyVisible(rv, hit.index) && focusCardAt(rv, hit.index)) return
+        // 不在可见范围里：先等这一帧布局完再收拾
+        afterLayoutOnce(rv) { settleFocus(rv, hit, mayRestore = true) }
+    }
 
-        if (focusCardAt(rv, hit.index)) {
-            if (hit.slot == Slot.GRID) centerVertically(rvGrid, hit.index)
+    /**
+     * 把焦点落到 [hit] 上，必要时滚动。
+     *
+     * 顺序按"最不让用户意外"排：
+     *  1. 已经在视野里 → 直接落焦点，一下都不滚；
+     *  2. 从下一层退回来 → 把整页滚回离开时的位置（用户要的是原地不动）；
+     *  3. 还不在（没记过位置、或者目标本来就远）→ 滚过去，再居中。
+     *
+     * @param mayRestore 这一轮还允许尝试"还原整页位置"。还原只是挂一个
+     *                   "下一帧从这里布局"的待办，所以要再等一帧才落焦点。
+     */
+    private fun settleFocus(rv: RecyclerView, hit: Hit, mayRestore: Boolean) {
+        // ★ 掐掉框架刚替我们起的那个滚动。
+        //
+        // 窗口第一次拿到焦点时（返回、重建之后都是），`ViewRootImpl.performTraversals`
+        // 会把焦点塞给"第一个可聚焦的 View"。在网格里那就是第 0 张卡，于是
+        // RecyclerView 为了把第 0 张卡滚进视野，起了一段**平滑滚动**（不是瞬间跳），
+        // 一路把列表拉回顶部 —— 我们刚还原好的位置就这么没了。
+        // 实测：还原到 -313 是对的，随后 250ms 内 -313 → -185 → … → 0。
+        //
+        // 这个滚动不是用户的，也不是我们的；我们在这一帧接管焦点，就该由我们决定停在哪。
+        rv.stopScroll()
+        if (fullyVisible(rv, hit.index) && focusCardAt(rv, hit.index)) return
+        if (mayRestore && restoreScrollFor(hit.slot)) {
+            afterLayoutOnce(rv) { settleFocus(rv, hit, mayRestore = false) }
             return
         }
-        // 卡片还没布局出来（刚从别的页面切回来，这一排刚 show()）：
-        // 先等这一帧画完再试。**不能**上来就 scrollToPosition —— 那一排本来
-        // 就停在原处，滚一下会把整排向左推一格，看着像"返回把列表跳了"。
-        rv.doOnceAfterLayout {
-            if (focusCardAt(rv, hit.index)) {
-                if (hit.slot == Slot.GRID) centerVertically(rvGrid, hit.index)
-            } else {
-                // 真的不在可见范围里（比如几十集里退回来），才滚过去
-                rv.scrollToPosition(hit.index)
-                rv.doOnceAfterLayout {
-                    if (focusCardAt(rv, hit.index) && hit.slot == Slot.GRID) {
-                        centerVertically(rvGrid, hit.index)
-                    }
-                }
+        // 只差一点点（卡片已经布局出来、只是被边缘裁掉一截）：滚刚好够的距离。
+        // 走下面那条 scrollToPosition + 居中的话，为了几十像素把整页推走一大截，
+        // 用户看到的就是"卡片自己跑到屏幕中间去了"。
+        if (revealJustEnough(rv, hit.index) && focusCardAt(rv, hit.index)) return
+        // 真的在视野之外：滚过去，再居中 —— 贴着顶边会像是列表被跳到了头/尾
+        rv.scrollToPosition(hit.index)
+        afterLayoutOnce(rv) {
+            if (focusCardAt(rv, hit.index) &&
+                (hit.slot == Slot.GRID || hit.slot == Slot.SEARCH)
+            ) {
+                centerVertically(rv, hit.index)
             }
+        }
+    }
+
+    /**
+     * 卡片已经布局出来了、只是被边缘裁掉一截时，滚"刚好露出它"的那点距离。
+     *
+     * @return 有没有滚。返回 false 说明它压根没布局（离得远），
+     *         调用方该按"滚过去 + 居中"处理
+     */
+    private fun revealJustEnough(rv: RecyclerView, index: Int): Boolean {
+        val vh = rv.findViewHolderForAdapterPosition(index) ?: return false
+        val v = vh.itemView
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return false
+        val delta = if (lm.orientation == RecyclerView.HORIZONTAL) {
+            when {
+                v.left < rv.paddingLeft -> v.left - rv.paddingLeft
+                v.right > rv.width - rv.paddingRight -> v.right - (rv.width - rv.paddingRight)
+                else -> 0
+            }
+        } else {
+            when {
+                v.top < rv.paddingTop -> v.top - rv.paddingTop
+                v.bottom > rv.height - rv.paddingBottom -> v.bottom - (rv.height - rv.paddingBottom)
+                else -> 0
+            }
+        }
+        if (delta == 0) return false
+        if (lm.orientation == RecyclerView.HORIZONTAL) rv.scrollBy(delta, 0) else rv.scrollBy(0, delta)
+        return true
+    }
+
+    /**
+     * 这张卡是不是**整张**都在列表的可见区域里。
+     *
+     * 不能只看有没有 ViewHolder：RecyclerView 会把被父 View 裁掉的那一排也
+     * 布局出来（它只是被 clip 掉），焦点能落上去，但用户看不见。
+     * 留 2px 余量，免得布局舍入把"刚好贴边"判成不可见、来回滚。
+     */
+    private fun fullyVisible(rv: RecyclerView, index: Int): Boolean {
+        val vh = rv.findViewHolderForAdapterPosition(index) ?: return false
+        val v = vh.itemView
+        val lm = rv.layoutManager as? LinearLayoutManager
+        return if (lm?.orientation == RecyclerView.HORIZONTAL) {
+            v.left >= rv.paddingLeft - VISIBLE_SLACK &&
+                v.right <= rv.width - rv.paddingRight + VISIBLE_SLACK
+        } else {
+            v.top >= rv.paddingTop - VISIBLE_SLACK &&
+                v.bottom <= rv.height - rv.paddingBottom + VISIBLE_SLACK
         }
     }
 
@@ -2132,8 +2667,26 @@ class HomeActivity : Activity() {
      * 看完的那一集会被从「继续观看」摘掉，但它还在「最近添加」里，
      * 那时候该落到下面那排，而不是"继续观看第一张"。
      */
+    /** 现在这一页在 [PageStore] 里的 key：搜索页是 `search:<词>`，其余是网格那一份 */
+    private fun currentPageKey(): String? =
+        if (currentTab.key == TAB_SEARCH) searchPageKey() else gridKey
+
+    /**
+     * 这一页上"用户最后点开的那一张"。
+     *
+     * 排在 [navFocus] 后面当第二候选：[resolveFocus] 的规则是"这个 id 找不到就试
+     * 下一个候选"，所以 navFocus 对的时候它一点不影响，navFocus 被改掉、或者那条
+     * 已经不在列表里时，它能把焦点救回用户真正点过的那张卡。
+     */
+    private fun openedTarget(): FocusTarget? {
+        val slot = if (currentTab.key == TAB_SEARCH) Slot.SEARCH else Slot.GRID
+        val id = currentPageKey()?.let { PageStore.get(it)?.openedId } ?: return null
+        return FocusTarget(slot, id)
+    }
+
     private fun focusChain(): List<FocusTarget?> = listOf(
         navFocus,
+        openedTarget(),
         FocusTarget(Slot.CONTINUE, App.session.lastItemId),
         FocusTarget(Slot.RECENT, App.session.lastItemId),
     )
@@ -2175,7 +2728,14 @@ class HomeActivity : Activity() {
         Slot.CONTINUE -> isHomeTab() && rvContinue.visibility == View.VISIBLE
         Slot.RECENT -> isHomeTab() && rvRecent.visibility == View.VISIBLE
         Slot.GRID -> !isHomeTab() && rvGrid.visibility == View.VISIBLE
-        Slot.SEARCH -> currentTab.key == TAB_SEARCH && rvSearch.visibility == View.VISIBLE
+        // 搜索页和网格页是**同一个容器里的两页**：rvSearch 自己一直是 VISIBLE，
+        // 换页时藏的是它的父容器 pageSearch。只判 rvSearch 的话，从搜索页钻进
+        // 一个合集之后（页面已经换成网格）它仍然"可见"，焦点就会落在一个
+        // 藏起来的列表上 —— 实测日志里就是这么回事。
+        Slot.SEARCH ->
+            currentTab.key == TAB_SEARCH &&
+                pageSearch.visibility == View.VISIBLE &&
+                rvSearch.visibility == View.VISIBLE
     }
 
     /** 某个 View 属于哪个列表；不在任何列表的卡片上返回 null */
@@ -2219,7 +2779,26 @@ class HomeActivity : Activity() {
         allowTabFocus(false)
         when {
             drillStack.isNotEmpty() || currentTab.isLibrary -> rvGrid.requestFocus()
-            currentTab.key == TAB_SEARCH -> etSearch.requestFocus()
+            currentTab.key == TAB_SEARCH -> when {
+                // 有结果：焦点落到第一张卡上。
+                // 以前这里一律 `etSearch.requestFocus()` —— 这一句就是"返回后焦点
+                // 停在输入框、键盘弹出来"的直接来源：重建那一刻 [resolveFocus]
+                // 还没法把焦点算到某张卡上（卡片还没布局出来），于是走到这里，
+                // 把焦点交给了输入框。
+                searchAdapter.itemCount > 0 -> {
+                    // 落一张**已经在屏幕上**的卡，绝不落第 0 张：
+                    // 第 0 张多半在屏幕上方看不见，`requestFocus()` 会为了够着它
+                    // 把整个列表拽回顶部 —— 用户刚从中间点进去，回来却被跳了位置
+                    val idx = firstFullyVisible(rvSearch)
+                    if (idx < 0 || !focusCardAt(rvSearch, idx)) rvSearch.requestFocus()
+                }
+                // 有词、结果还没回来：先停在列表上（不会弹键盘），等它回来
+                // [applyFocus] 再摆到卡上。绝不能停在"没有焦点"上 ——
+                // 那之后方向键会掉进 Activity 的 onKeyDown，看着像遥控器坏了
+                searchTerm.isNotEmpty() -> rvSearch.requestFocus()
+                // 刚进搜索页、什么都没搜：这时弹键盘才是对的
+                else -> wakeSearchBox()
+            }
             else -> {
                 val rv = if (rvContinue.visibility == View.VISIBLE) rvContinue else rvRecent
                 if (!focusCardAt(rv, 0)) rv.requestFocus()

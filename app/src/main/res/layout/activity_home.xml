@@ -176,6 +176,13 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!--
+                  focusable 默认是 false，由 HomeActivity.syncSearchBoxFocusable() 在
+                  运行时决定什么时候打开。原因：它是搜索页里第一个可聚焦的 View，
+                  而系统在窗口第一次布局时会把焦点塞给第一个可聚焦的 View ——
+                  "搜完点开一部片、返回"回来焦点就停在输入框、键盘跟着弹。
+                  让它默认没资格接，比事后抢回来可靠。
+                -->
                 <EditText
                     android:id="@+id/etSearch"
                     android:layout_width="match_parent"
@@ -183,7 +190,7 @@
                     android:layout_marginLeft="10dp"
                     android:layout_marginRight="10dp"
                     android:background="@drawable/search_bg"
-                    android:focusable="true"
+                    android:focusable="false"
                     android:hint="输入片名，拼音也行"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
@@ -218,6 +225,7 @@
                     android:layout_weight="1"
                     android:clipChildren="false"
                     android:clipToPadding="false"
+                    android:focusable="true"
                     android:paddingLeft="10dp"
                     android:paddingTop="8dp"
                     android:paddingRight="10dp"

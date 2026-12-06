@@ -25,15 +25,46 @@ internal class PageState {
 
     /** 每次重新来过换一个令牌，旧协程收尾时不会把新请求的 loading 抹掉 */
     var token: Any? = null
+
+    /**
+     * 这一页滚到哪儿了：第一个可见条目的位置，以及它相对内容区顶边被滚上去多少像素。
+     *
+     * 不记的话，"退回来"只能靠把焦点卡片滚到屏幕中间来收场 ——
+     * 用户明明是从第 3 排点进去的，回来却变成第 3 排居中，整页都错位了。
+     *
+     * 存"位置 + 偏移"而不是绝对像素高度：卡片尺寸跟着显示档位变
+     * （[com.remby.tv.ui.common.displayProfile] 的 scale），换一台电视就对不上了。
+     * [NO_POSITION] 表示还没记过，下次显示时从头开始。
+     */
+    var scrollFirst = NO_POSITION
+    var scrollOffset = 0
+
+    /**
+     * 用户最后**点开**的是这一页上的哪一张卡。
+     *
+     * 和 `navFocus` 的区别在于它是"事实"而不是"推断"：这里是在 [openItem] 那一刻
+     * 写下来的，不经过焦点事件，所以返回的路上谁也改不掉它。
+     *
+     * `navFocus` 是全局焦点监听推出来的 —— 内容刷新、焦点临时被按到别的卡上，
+     * 它都会被改写；一旦改了，返回时焦点就落到"别的卡"上，而用户明明点的是这张。
+     */
+    var openedId: String? = null
+
+    companion object {
+        /** 和 `RecyclerView.NO_POSITION` 同值。这里不 import 那个类：一个常量不值得 */
+        const val NO_POSITION = -1
+    }
 }
 
 /**
  * 分页缓存的**进程级**持有者。
  *
  * 放进程里而不是 Activity 里，是为了让 Activity 被系统回收重建之后列表还在：
- * 返回详情页时不用重拉、不用闪"正在加载…"、滚动位置也还在
- * （RecyclerView 自己的 state 会随 Bundle 回来，适配器空着时被
- * `PREVENT_WHEN_EMPTY` 压住，等数据 submit 进去再恢复）。
+ * 返回详情页时不用重拉、不用闪"正在加载…"。
+ *
+ * 滚动位置也记在这一页上（[PageState.scrollFirst]），因为 RecyclerView 自己
+ * 存的那份救不了"钻进剧集再退回来"—— 那中间没有 Activity 重建，
+ * 而钻进去时网格被清空并 `scrollToPosition(0)`，位置就没了。
  *
  * **必须有上限**：每钻一次剧集/合集就多一份 PageState，每份几十到几百条
  * BaseItem（还带着 MediaStreams 和简介），逛一晚上能堆出几十 MB。
