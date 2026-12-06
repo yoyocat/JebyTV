@@ -38,6 +38,9 @@ signing/
 *.jks
 *.p12
 
+# ---- 早期方案文档：本地留存，不发布 ----
+RembyTV-方案.md
+
 # ---- 构建/工具产生的临时文件 ----
 .kotlin/
 .workbuddy-ai/
