@@ -17,6 +17,7 @@ import com.remby.tv.ui.common.setCardSize
 import com.remby.tv.ui.common.setScaledTextSize
 import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
+import com.remby.tv.ui.common.stableIdOf
 import com.remby.tv.ui.common.tvFocusScale
 
 /**
@@ -35,6 +36,17 @@ class GridAdapter(
     }
 
     private val data = ArrayList<BaseItem>()
+
+    init {
+        // 开 stable id：分页 append 之后、或者整批重拉之后，
+        // RecyclerView 能按 id 把焦点留在原来那张卡上（见 stableIdOf 的注释）
+        setHasStableIds(true)
+        // 数据是异步来的：别在列表还空着的时候恢复滚动位置，
+        // 否则重建后会先滚到第 0 张、数据到了再跳回去
+        stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
+    }
+
+    override fun getItemId(position: Int): Long = stableIdOf(data.getOrNull(position)?.id)
 
     /**
      * 卡片上显示什么字。

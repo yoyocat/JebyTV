@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
@@ -46,6 +47,33 @@ fun View.show() {
 
 fun View.hide() {
     if (visibility != View.GONE) visibility = View.GONE
+}
+
+/**
+ * 等这一帧布局跑完，再执行一次 [action]。
+ *
+ * 专门用来"布局好了再把焦点放上去"。不能用 `post`：`post` 只是把 Runnable
+ * 排进消息队列，完全可能跑在 measure/layout 之前 —— 那时子 View 还没 attach，
+ * `requestFocus()` 会**静默返回 false**，焦点看着就是"丢了"。
+ * 也别用 `postDelayed(32)` 去猜，那是在赌帧率。
+ *
+ * OnPreDraw 的回调时机是"测量、布局都做完、马上要绘制"，这时子 View 一定在。
+ */
+fun View.doOnceAfterLayout(action: () -> Unit) {
+    val observer = viewTreeObserver
+    if (!observer.isAlive) {
+        // 还没挂到窗口上（或已经 detach），没有下一帧可等，直接执行
+        action()
+        return
+    }
+    observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            val live = viewTreeObserver
+            if (live.isAlive) live.removeOnPreDrawListener(this)
+            action()
+            return true
+        }
+    })
 }
 
 fun Context.toast(msg: String) {

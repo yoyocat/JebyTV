@@ -38,6 +38,7 @@ import com.remby.tv.settings.SourcePreset
 import com.remby.tv.ui.common.allowOverflow
 import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.displayProfile
+import com.remby.tv.ui.common.doOnceAfterLayout
 import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.qrBitmap
@@ -2001,30 +2002,22 @@ class HomeActivity : Activity() {
      * 不能用 [focusCard]：那个无条件 `scrollToPositionWithOffset(index, 0)`，
      * 会把卡片顶到最左边 —— 本来就在眼前，返回一下整排跳一下，很像"按错了"。
      *
-     * ★ 必须重试：从详情页/网格退回来时，这一排刚 `show()` 出来，
-     *   布局还没跑完，`requestFocus()` 会**静默返回 false** —— 屏幕上没有任何焦点框，
-     *   看起来就像"返回把焦点弄丢了"。等下一帧再试，最多几次就放弃，别跟用户抢焦点。
+     * ★ 时序交给布局自己回调：卡片已经在场（holder 存在）就立刻聚焦，零延迟；
+     *   还没布局出来（刚从别的页面切回来）就先滚进可见区，等这一帧画完再要焦点。
+     *   以前是 `post` + 32ms 轮询去猜布局跑完没有 —— `post` 可能跑在布局之前，
+     *   那时 `requestFocus()` 会静默返回 false，只能靠反复重试撞上去。
      */
-    private fun focusVisibleCard(rv: RecyclerView, index: Int, attempt: Int = 0) {
+    private fun focusVisibleCard(rv: RecyclerView, index: Int) {
         if (index < 0 || index >= (rv.adapter?.itemCount ?: 0)) return
-        // 第一次立刻试；重试隔 32ms —— `post` 只是排进消息队列，可能跑在
-        // 布局之前，连着重试几次也是白试，必须让出至少一帧
-        rv.postDelayed({
-            val vh = rv.findViewHolderForAdapterPosition(index)
-            val ok = vh != null && vh.itemView.requestFocus()
-            if (ok) return@postDelayed
-            if (attempt >= 6) {
-                Log.w(
-                    TAG,
-                    "聚焦卡片放弃 rv=${if (rv === rvContinue) "continue" else "recent"} " +
-                        "index=$index vh=${vh != null}",
-                )
-                return@postDelayed
-            }
-            // 还没布局出来的话先把它滚进可见区，下一轮再要焦点
-            if (vh == null) rv.scrollToPosition(index)
-            focusVisibleCard(rv, index, attempt + 1)
-        }, if (attempt == 0) 0L else 32L)
+        if (focusCardAt(rv, index)) return
+        rv.scrollToPosition(index)
+        rv.doOnceAfterLayout { focusCardAt(rv, index) }
+    }
+
+    /** @return 真的把焦点放到第 [index] 张卡上了没有 */
+    private fun focusCardAt(rv: RecyclerView, index: Int): Boolean {
+        val vh = rv.findViewHolderForAdapterPosition(index) ?: return false
+        return vh.itemView.requestFocus()
     }
 
     private fun continueIndexOf(id: String?): Int {

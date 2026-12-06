@@ -18,6 +18,7 @@ import com.remby.tv.ui.common.setCardSize
 import com.remby.tv.ui.common.setScaledTextSize
 import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
+import com.remby.tv.ui.common.stableIdOf
 import com.remby.tv.ui.common.tvFocusScale
 
 /** 「继续观看」横排：横版缩略图 + 进度条 */
@@ -26,6 +27,16 @@ class ContinueAdapter(
 ) : RecyclerView.Adapter<ContinueAdapter.VH>() {
 
     private val data = ArrayList<BaseItem>()
+
+    init {
+        // 开 stable id：看完一集之后这张卡会挪到第一位，有了稳定 id
+        // RecyclerView 才能把焦点跟着这张卡一起挪过去（见 stableIdOf 的注释）
+        setHasStableIds(true)
+        // 数据是异步来的：别在列表还空着的时候恢复滚动位置
+        stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
+    }
+
+    override fun getItemId(position: Int): Long = stableIdOf(data.getOrNull(position)?.id)
 
     fun submit(list: List<BaseItem>) {
         data.clear()

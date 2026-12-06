@@ -17,6 +17,7 @@ import com.remby.tv.ui.common.setCardSize
 import com.remby.tv.ui.common.setScaledTextSize
 import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
+import com.remby.tv.ui.common.stableIdOf
 import com.remby.tv.ui.common.tvFocusScale
 
 /** 「最近添加」横排：竖版海报 */
@@ -25,6 +26,17 @@ class PosterAdapter(
 ) : RecyclerView.Adapter<PosterAdapter.VH>() {
 
     private val data = ArrayList<BaseItem>()
+
+    init {
+        // 开 stable id：RecyclerView 会在布局前后按 id 记住焦点，
+        // 数据重排/重建之后焦点还留在原来那条上，不用我们再按 id 手动聚焦。
+        setHasStableIds(true)
+        // 数据是异步来的：别在列表还空着的时候恢复滚动位置，
+        // 否则会先滚到 0、数据到了再跳回去
+        stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
+    }
+
+    override fun getItemId(position: Int): Long = stableIdOf(data.getOrNull(position)?.id)
 
     /**
      * 换一批数据。
