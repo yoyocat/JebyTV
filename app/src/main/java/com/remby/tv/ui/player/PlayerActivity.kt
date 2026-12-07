@@ -94,7 +94,7 @@ class PlayerActivity : Activity() {
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
         private const val DOUBLE_TAP_MS = 500L
-        private const val END_MARGIN_MS = 5_000L
+        private const val END_MARGIN_MS = 60_000L
 
         private const val SCRUB_STEP_1 = 10_000L
         private const val SCRUB_STEP_2 = 30_000L
