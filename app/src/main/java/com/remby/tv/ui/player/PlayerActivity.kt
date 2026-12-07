@@ -95,8 +95,6 @@ class PlayerActivity : Activity() {
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
-        private const val DOUBLE_TAP_MS = 500L
-        private const val END_MARGIN_MS = 60_000L
 
         private const val SCRUB_STEP_1 = 10_000L
         private const val SCRUB_STEP_2 = 30_000L
@@ -222,10 +220,6 @@ class PlayerActivity : Activity() {
 
     private var holdDir = 0
     private var holdStartAt = 0L
-
-    private var lastTapDir = 0
-    private var lastTapAt = 0L
-    private var pendingDouble = false
 
     private var lastReportPaused: Boolean? = null
 
@@ -1311,30 +1305,10 @@ class PlayerActivity : Activity() {
     }
 
     private fun stopHold() {
-        pendingDouble = false
         hideHoldPanel()
-        lastTapDir = 0
-        lastTapAt = 0L
         if (holdDir == 0) return
         holdDir = 0
         ui.removeCallbacks(holdTicker)
-    }
-
-    private fun jumpToEdge(dir: Int) {
-        val p = player ?: return
-        val dur = p.duration
-        val target = when {
-            dir < 0 -> 0L
-            dur > 0L -> (dur - END_MARGIN_MS).coerceAtLeast(0L)
-            else -> return
-        }
-        p.seekTo(target)
-        lastSeekTargetMs = target
-        lastSeekIssuedAt = SystemClock.uptimeMillis()
-        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
-        scheduleSeekReport()
-        tvPosition.text = formatDuration(target)
-        showHint(if (dir < 0) "回到开头" else "跳到结尾", 1_600L)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1457,41 +1431,17 @@ class PlayerActivity : Activity() {
 
         if (repeatCount > 0) return
 
-        val now = SystemClock.uptimeMillis()
-        val isDouble = dir == lastTapDir && lastTapAt > 0L && now - lastTapAt <= DOUBLE_TAP_MS
-
-        if (isDouble) {
-            pendingDouble = true
-            lastTapDir = 0
-            lastTapAt = 0L
-            beginHold(dir, now)
-            return
-        }
-
-        pendingDouble = false
         seekBy(dir * SEEK_STEP_MS)
-        beginHold(dir, now)
+        beginHold(dir, SystemClock.uptimeMillis())
     }
 
     private fun endHorizontal(dir: Int) {
         if (holdDir != dir) return
         val held = SystemClock.uptimeMillis() - holdStartAt
-        val double = pendingDouble && held < HOLD_DELAY_MS
         stopHold()
-
-        if (double) {
-            jumpToEdge(dir)
-            return
-        }
-        if (held >= HOLD_DELAY_MS) {
-            lastTapDir = 0
-            lastTapAt = 0L
-            val p = player ?: return
-            showHint(formatDuration(livePositionMs(p)))
-            return
-        }
-        lastTapDir = dir
-        lastTapAt = SystemClock.uptimeMillis()
+        if (held < HOLD_DELAY_MS) return
+        val p = player ?: return
+        showHint(formatDuration(livePositionMs(p)))
     }
 
     private fun finishPlayed() {
