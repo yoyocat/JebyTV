@@ -20,9 +20,9 @@ class EmbyApi(private val client: EmbyClient) {
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        private const val FIELDS = "MediaSources,MediaStreams,Overview"
+        private const val FIELDS = "MediaSources,AlternateMediaSources,MediaStreams,Overview"
 
-        private const val FIELDS_LIST = "MediaSources,Overview"
+        private const val FIELDS_LIST = "MediaSources,AlternateMediaSources,Overview"
     }
 
     val json = Json {
