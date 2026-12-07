@@ -90,6 +90,8 @@ class PlayerActivity : Activity() {
 
         private const val SEEK_STEP_MS = 10_000L
         private const val SEEK_THROTTLE_MS = 130L
+        private const val REBUFFER_PANEL_MS = 400L
+        private const val SEEK_PANEL_HOLD_MS = 1_200L
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
@@ -190,6 +192,8 @@ class PlayerActivity : Activity() {
     private var firstFrameSeen = false
 
     private var rebufferSeen = false
+
+    private var seekUntil = 0L
 
     private var renderedThisSource = false
 
@@ -483,11 +487,18 @@ class PlayerActivity : Activity() {
                         updatePlayButton()
                     }
                     Player.STATE_BUFFERING -> {
-                        if (firstFrameSeen) {
+                        val now = SystemClock.uptimeMillis()
+                        val afterSeek = now < seekUntil
+                        if (firstFrameSeen && !afterSeek) {
                             rebufferSeen = true
                             Log.w(TAG, "中途缓冲 pos=${player?.currentPosition}")
                         }
-                        showLoading("正在缓冲…", if (firstFrameSeen) 400L else 0L)
+                        val delay = if (!firstFrameSeen) {
+                            0L
+                        } else {
+                            maxOf(REBUFFER_PANEL_MS, seekUntil - now)
+                        }
+                        showLoading("正在缓冲…", delay)
                     }
                     Player.STATE_ENDED -> finishPlayed()
                     else -> Unit
@@ -1110,6 +1121,7 @@ class PlayerActivity : Activity() {
         p.seekTo(target)
         lastSeekTargetMs = target
         lastSeekIssuedAt = SystemClock.uptimeMillis()
+        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
         scheduleSeekReport()
 
         hideControls()
@@ -1247,6 +1259,7 @@ class PlayerActivity : Activity() {
         p.seekTo(clamped)
         lastSeekTargetMs = clamped
         lastSeekIssuedAt = SystemClock.uptimeMillis()
+        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
         scheduleSeekReport()
         tvPosition.text = formatDuration(clamped)
         if (!fromHold) {
@@ -1318,6 +1331,7 @@ class PlayerActivity : Activity() {
         p.seekTo(target)
         lastSeekTargetMs = target
         lastSeekIssuedAt = SystemClock.uptimeMillis()
+        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
         scheduleSeekReport()
         tvPosition.text = formatDuration(target)
         showHint(if (dir < 0) "回到开头" else "跳到结尾", 1_600L)
