@@ -1,5 +1,6 @@
 package com.remby.tv.ui.home
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -575,6 +576,7 @@ class HomeActivity : Activity() {
         )
     }
 
+    @SuppressLint("InvalidSetHasFixedSize")
     private fun setupGrid() {
         gridAdapter = GridAdapter(
             onClick = { openItem(it) },
@@ -594,6 +596,7 @@ class HomeActivity : Activity() {
         })
     }
 
+    @SuppressLint("InvalidSetHasFixedSize")
     private fun setupSearch() {
         searchAdapter = GridAdapter(
             onClick = { openItem(it) },

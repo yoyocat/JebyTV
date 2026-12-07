@@ -664,6 +664,8 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 **应用名是 JebyTV / 捷播TV。** 默认 `values/strings.xml` 放英文 JebyTV，`values-zh/strings.xml` 覆盖成捷播TV；登录页标题引用 `@string/app_name`，不在布局里再存一份硬编码。包名、类名和历史方案文件名不动 —— 改这些只会破坏升级和既有文档引用。日志 tag、User-Agent、扫码页标题跟着改名，调试命令相应变成 `adb logcat -s JebyTV:I`。
 
+**`lintVitalRelease` 的 `InvalidSetHasFixedSize` 是误报，别改布局。** 规则在 recyclerview 的 lint jar 里：它把**任何**带 `wrap_content` 的 id 收集起来（不看方向，也不看是不是 RecyclerView），然后在 `setHasFixedSize(true)` 所在的整个类里找 `findViewById`，命中就报。这里命中的是 `rvContinue`（横向列表，`layout_height=wrap_content` 是合法的交叉轴），被算到了 `rvGrid` / `rvSearch` 头上。两个网格在滚动方向上都是定高的（`match_parent` / `0dp+weight`），`setHasFixedSize(true)` 本身没问题，所以只在两个 `setup*()` 上加了 `@SuppressLint("InvalidSetHasFixedSize")`。把 `rvContinue` 改成定高能让 lint 闭嘴，但那是拿布局迁就工具。
+
 ---
 
 ## 9. 调试方法（比结论更容易忘）
