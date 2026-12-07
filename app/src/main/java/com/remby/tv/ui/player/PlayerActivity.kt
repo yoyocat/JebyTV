@@ -91,7 +91,8 @@ class PlayerActivity : Activity() {
         private const val SEEK_STEP_MS = 10_000L
         private const val SEEK_THROTTLE_MS = 130L
         private const val REBUFFER_PANEL_MS = 400L
-        private const val SEEK_PANEL_HOLD_MS = 1_200L
+        private const val SEEK_PANEL_MS = 1_000L
+        private const val SEEK_LOAD_TIMEOUT_MS = 8_000L
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
@@ -191,7 +192,7 @@ class PlayerActivity : Activity() {
 
     private var rebufferSeen = false
 
-    private var seekUntil = 0L
+    private var seekPending = false
 
     private var renderedThisSource = false
 
@@ -471,6 +472,7 @@ class PlayerActivity : Activity() {
                     Player.STATE_READY -> {
                         val seen = firstFrameSeen
                         firstFrameSeen = true
+                        seekPending = false
                         cancelWatchdog()
                         if (!startedReported) {
                             startedReported = true
@@ -482,15 +484,15 @@ class PlayerActivity : Activity() {
                     }
                     Player.STATE_BUFFERING -> {
                         val now = SystemClock.uptimeMillis()
-                        val afterSeek = now < seekUntil
-                        if (firstFrameSeen && !afterSeek) {
+                        val seekLoading = seekPending && now - lastSeekIssuedAt < SEEK_LOAD_TIMEOUT_MS
+                        if (firstFrameSeen && !seekLoading) {
                             rebufferSeen = true
                             Log.w(TAG, "中途缓冲 pos=${player?.currentPosition}")
                         }
-                        val delay = if (!firstFrameSeen) {
-                            0L
-                        } else {
-                            maxOf(REBUFFER_PANEL_MS, seekUntil - now)
+                        val delay = when {
+                            !firstFrameSeen -> 0L
+                            seekLoading -> SEEK_PANEL_MS
+                            else -> REBUFFER_PANEL_MS
                         }
                         showLoading("正在缓冲…", delay)
                     }
@@ -511,6 +513,7 @@ class PlayerActivity : Activity() {
             override fun onRenderedFirstFrame() {
                 renderedThisSource = true
                 firstFrameSeen = true
+                seekPending = false
                 hideLoading()
             }
 
@@ -1115,7 +1118,7 @@ class PlayerActivity : Activity() {
         p.seekTo(target)
         lastSeekTargetMs = target
         lastSeekIssuedAt = SystemClock.uptimeMillis()
-        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
+        seekPending = true
         scheduleSeekReport()
 
         hideControls()
@@ -1241,7 +1244,7 @@ class PlayerActivity : Activity() {
         if (controlsVisible) resetAutoHide()
     }
 
-    private fun seekBy(deltaMs: Long, fromHold: Boolean = false) {
+    private fun seekBy(deltaMs: Long) {
         val p = player ?: return
         val now = SystemClock.uptimeMillis()
         if (now - lastSeekAt < SEEK_THROTTLE_MS) return
@@ -1253,17 +1256,9 @@ class PlayerActivity : Activity() {
         p.seekTo(clamped)
         lastSeekTargetMs = clamped
         lastSeekIssuedAt = SystemClock.uptimeMillis()
-        seekUntil = lastSeekIssuedAt + SEEK_PANEL_HOLD_MS
+        seekPending = true
         scheduleSeekReport()
         tvPosition.text = formatDuration(clamped)
-        if (!fromHold) {
-            showHint((if (deltaMs < 0) "快退 " else "快进 ") + stepLabel(kotlin.math.abs(deltaMs)))
-        }
-    }
-
-    private fun stepLabel(ms: Long): String {
-        val seconds = (ms / 1_000L).toInt()
-        return if (seconds < 60) "$seconds 秒" else "${seconds / 60} 分钟"
     }
 
     private fun holdStep(heldMs: Long): Long = when {
@@ -1276,7 +1271,7 @@ class PlayerActivity : Activity() {
     private val holdTicker = object : Runnable {
         override fun run() {
             if (holdDir == 0) return
-            seekBy(holdDir * holdStep(SystemClock.uptimeMillis() - holdStartAt), fromHold = true)
+            seekBy(holdDir * holdStep(SystemClock.uptimeMillis() - holdStartAt))
             showHoldPanel()
             ui.postDelayed(this, HOLD_TICK_MS)
         }
