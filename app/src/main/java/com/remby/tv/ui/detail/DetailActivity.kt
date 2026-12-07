@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.CheckedTextView
 import android.widget.ImageView
+import android.widget.ListView
 import android.widget.TextView
 import coil.load
 import com.remby.tv.App
@@ -46,6 +51,7 @@ class DetailActivity : Activity() {
         private const val E_YEAR = "year"
         private const val E_RUNTIME = "runtime"
         private const val E_POSITION = "position"
+        private const val PROBE_BITRATE = 20_000_000
 
         fun intentFor(context: Context, item: BaseItem): Intent =
             Intent(context, DetailActivity::class.java).apply {
@@ -85,6 +91,8 @@ class DetailActivity : Activity() {
     private var userPickedSub = false
 
     private var playedSinceResume = false
+
+    private val probedSourceIds = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -198,6 +206,49 @@ class DetailActivity : Activity() {
         refreshPickers()
     }
 
+    private fun probeMissingSources(entry: BaseItem, onMerged: () -> Unit) {
+        val missing = sources.filter {
+            it.size <= 0L && it.mediaStreams.isNullOrEmpty() && it.id !in probedSourceIds
+        }
+        if (missing.isEmpty()) return
+        val uid = App.session.userId ?: return
+        scope.launch {
+            var merged = false
+            for (src in missing) {
+                val info = runCatching {
+                    withContext(Dispatchers.IO) {
+                        App.repo.server.playbackInfo(
+                            itemId = entry.id,
+                            userId = uid,
+                            startTicks = 0L,
+                            maxBitrate = PROBE_BITRATE,
+                            mediaSourceId = src.id,
+                        )
+                    }
+                }.getOrNull() ?: continue
+                val probed = info.mediaSources?.firstOrNull { p -> p.id == src.id } ?: continue
+                if (probed.size <= 0L && probed.mediaStreams.isNullOrEmpty()) continue
+                sources = sources.map { old -> if (old.id == src.id) probed else old }
+                probedSourceIds.add(src.id)
+                merged = true
+            }
+            if (!merged) return@launch
+            App.repo.patchSources(entry.id, sources)
+            if (!userPickedSource) {
+                val best = SourcePicker.pick(
+                    sources = sources,
+                    runtimeTicks = entry.runTimeTicks ?: 0L,
+                    linkMbps = App.linkMbps,
+                    policy = App.sourcePreset.policy,
+                    exclude = App.badSources(entry.id),
+                )
+                sourceIdx = sources.indexOf(best).coerceAtLeast(0)
+            }
+            refreshPickers()
+            onMerged()
+        }
+    }
+
     private fun positionMs(it: BaseItem): Long = resumePositionMs(
         serverTicks = it.userData?.playbackPositionTicks ?: 0L,
         localTicks = App.repo.localPosition(it.id),
@@ -253,15 +304,36 @@ class DetailActivity : Activity() {
 
     private fun pickSource() {
         if (sources.size <= 1) return
-        val bad = item?.let { App.badSources(it.id) }.orEmpty()
-        val labels = sources.mapIndexed { i, s ->
-            val size = sizeLabel(s.size)
-            val mark = if (s.id in bad) "（上次崩溃）" else ""
-            "${i + 1}. ${sourceLabel(s)}" + if (size.isEmpty()) mark else " · $size$mark"
-        }.toTypedArray()
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        val current = item ?: return
+        val bad = App.badSources(current.id)
+        val runtime = current.runTimeTicks ?: 0L
+        val labels = ArrayList<String>(sources.size)
+
+        fun rebuildLabels() {
+            labels.clear()
+            sources.forEachIndexed { i, s ->
+                val size = sizeLabel(s, runtime)
+                val mark = if (s.id in bad) "（上次崩溃）" else ""
+                labels.add("${i + 1}. ${sourceLabel(s)}" + if (size.isEmpty()) mark else " · $size$mark")
+            }
+        }
+        rebuildLabels()
+
+        val adapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_list_item_single_choice,
+            labels,
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as CheckedTextView
+                view.isChecked = position == sourceIdx
+                return view
+            }
+        }
+
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("选择片源")
-            .setSingleChoiceItems(labels, sourceIdx) { d, which ->
+            .setAdapter(adapter) { d, which ->
                 d.dismiss()
                 sourceIdx = which
                 userPickedSource = true
@@ -270,7 +342,18 @@ class DetailActivity : Activity() {
                 refreshPickers()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.listView.choiceMode = ListView.CHOICE_MODE_SINGLE
+            dialog.listView.setItemChecked(sourceIdx, true)
+        }
+        dialog.show()
+
+        probeMissingSources(current) {
+            rebuildLabels()
+            adapter.notifyDataSetChanged()
+            dialog.listView.setItemChecked(sourceIdx, true)
+        }
     }
 
     private fun pickAudio() {
@@ -313,23 +396,22 @@ class DetailActivity : Activity() {
         if (src == null) return "自动"
         val v = src.videoStream
         val parts = ArrayList<String>(4)
-        if (v != null) {
-            val h = v.effectiveHeight
-            when {
-                h >= 2000 -> parts.add("4K")
-                h >= 1000 -> parts.add("1080p")
-                h >= 700 -> parts.add("720p")
-                v.height > 0 -> parts.add("${v.height}p")
-            }
-            when (v.codecLower) {
-                "hevc", "h265" -> parts.add("HEVC")
-                "h264" -> parts.add("H.264")
-                "mpeg2video" -> parts.add("MPEG-2")
-                "vc1" -> parts.add("VC-1")
-                else -> v.codec?.uppercase()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
-            }
-            if (v.bitDepth > 8) parts.add("${v.bitDepth}bit")
+        val h = SourcePicker.effectiveHeight(src)
+        when {
+            h >= 2000 -> parts.add("4K")
+            h >= 1000 -> parts.add("1080p")
+            h >= 700 -> parts.add("720p")
+            h > 0 -> parts.add("${h}p")
         }
+        when (SourcePicker.effectiveCodec(src)) {
+            "hevc", "h265" -> parts.add("HEVC")
+            "h264" -> parts.add("H.264")
+            "mpeg2video" -> parts.add("MPEG-2")
+            "vc1" -> parts.add("VC-1")
+            "" -> Unit
+            else -> v?.codec?.uppercase()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        }
+        if ((v?.bitDepth ?: 0) > 8) parts.add("${v?.bitDepth}bit")
         if (parts.isEmpty()) parts.add(src.name?.takeIf { it.isNotBlank() } ?: "默认片源")
         return parts.joinToString(" ")
     }
@@ -377,7 +459,17 @@ class DetailActivity : Activity() {
         return parts.joinToString(" ").ifEmpty { "字幕" }
     }
 
-    private fun sizeLabel(bytes: Long): String = when {
+    private fun sizeLabel(src: MediaSource, runtimeTicks: Long): String {
+        if (src.size > 0) return formatSize(src.size)
+        val bitrate = src.bitrate.takeIf { it > 0 } ?: return ""
+        val ticks = src.runTimeTicks.takeIf { it > 0 } ?: runtimeTicks
+        if (ticks <= 0L) return ""
+        val estimated = bitrate * (ticks / 10_000_000.0) / 8.0
+        val text = formatSize(estimated.toLong())
+        return if (text.isEmpty()) "" else "≈$text"
+    }
+
+    private fun formatSize(bytes: Long): String = when {
         bytes >= 1_073_741_824L -> String.format(Locale.US, "%.1f GB", bytes / 1_073_741_824.0)
         bytes >= 1_048_576L -> String.format(Locale.US, "%.0f MB", bytes / 1_048_576.0)
         else -> ""

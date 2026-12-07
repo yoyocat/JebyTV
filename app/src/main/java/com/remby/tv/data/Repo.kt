@@ -6,6 +6,7 @@ import com.remby.tv.api.server.MediaServer
 import com.remby.tv.api.server.MediaServerFactory
 import com.remby.tv.api.server.ServerProfile
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.QueryResult
 import com.remby.tv.api.model.UserData
 import kotlinx.coroutines.async
@@ -166,6 +167,11 @@ class Repo(private val session: Session) {
 
     fun invalidateItem(itemId: String) {
         itemCache.remove(itemId)
+    }
+
+    fun patchSources(itemId: String, sources: List<MediaSource>) {
+        val cached = itemCache[itemId] ?: return
+        itemCache[itemId] = cached.copy(mediaSources = sources)
     }
 
     suspend fun loadItem(itemId: String): BaseItem {

@@ -132,10 +132,17 @@ class EmbyApi(private val client: EmbyClient) {
         userId: String,
         startTicks: Long = 0L,
         maxBitrate: Int = 20_000_000,
+        mediaSourceId: String? = null,
     ): PlaybackInfo {
         val path = "/Items/$itemId/PlaybackInfo?UserId=$userId" +
             "&StartTimeTicks=$startTicks&MaxStreamingBitrate=$maxBitrate"
-        val body = """{"MaxStreamingBitrate":$maxBitrate,"AutoOpenLiveStream":false,"IsPlayback":true}"""
+        val body = buildString {
+            append("{\"MaxStreamingBitrate\":").append(maxBitrate)
+            append(",\"AutoOpenLiveStream\":false,\"IsPlayback\":true")
+            mediaSourceId?.takeIf { it.isNotEmpty() }
+                ?.let { append(",\"MediaSourceId\":\"").append(it).append('"') }
+            append('}')
+        }
         val text = raw(path, "POST", body)
         return json.decodeFromString(PlaybackInfo.serializer(), text)
     }

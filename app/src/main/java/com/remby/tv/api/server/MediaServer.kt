@@ -40,6 +40,7 @@ interface MediaServer {
         userId: String,
         startTicks: Long,
         maxBitrate: Int,
+        mediaSourceId: String? = null,
     ): PlaybackInfo
 
     suspend fun reportStart(

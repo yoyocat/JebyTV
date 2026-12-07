@@ -79,7 +79,8 @@ class EmbyAdapter(
         userId: String,
         startTicks: Long,
         maxBitrate: Int,
-    ): PlaybackInfo = api.playbackInfo(itemId, userId, startTicks, maxBitrate)
+        mediaSourceId: String?,
+    ): PlaybackInfo = api.playbackInfo(itemId, userId, startTicks, maxBitrate, mediaSourceId)
 
     override suspend fun reportStart(
         itemId: String,
