@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.remby.tv.App
 import com.remby.tv.R
@@ -14,11 +15,14 @@ import com.remby.tv.api.EmbyException
 import com.remby.tv.api.server.MediaServerFactory
 import com.remby.tv.api.server.ServerProfile
 import com.remby.tv.net.LanBridge
+import com.remby.tv.net.ServerAddress
 import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
+import com.remby.tv.ui.common.hideIme
 import com.remby.tv.ui.common.qrBitmap
 import com.remby.tv.ui.common.show
+import com.remby.tv.ui.common.showIme
 import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.common.Version
@@ -47,6 +51,7 @@ class LoginActivity : Activity() {
     private lateinit var etPass: EditText
     private lateinit var btnLogin: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var pbStatus: ProgressBar
     private lateinit var qrBlock: View
     private lateinit var ivQr: ImageView
     private lateinit var tvQrUrl: TextView
@@ -64,6 +69,7 @@ class LoginActivity : Activity() {
         etPass = findViewById(R.id.etPass)
         btnLogin = findViewById(R.id.btnLogin)
         tvStatus = findViewById(R.id.tvStatus)
+        pbStatus = findViewById(R.id.pbStatus)
         qrBlock = findViewById(R.id.qrBlock)
         ivQr = findViewById(R.id.ivQr)
         tvQrUrl = findViewById(R.id.tvQrUrl)
@@ -110,7 +116,7 @@ class LoginActivity : Activity() {
                 val u = form["user"].orEmpty().trim()
                 val p = form["pass"].orEmpty()
 
-                if (s.isNotEmpty()) etServer.setText(normalizeServer(s))
+                if (s.isNotEmpty()) etServer.setText(ServerAddress.normalize(s))
                 if (u.isNotEmpty()) etUser.setText(u)
                 if (p.isNotEmpty()) etPass.setText(p)
 
@@ -125,7 +131,7 @@ class LoginActivity : Activity() {
     }
 
     private fun startQr() {
-        val prefill = normalizeServer(etServer.text.toString())
+        val prefill = ServerAddress.normalize(etServer.text.toString())
         val size = dp(196)
         qrJob?.cancel()
         qrJob = scope.launch {
@@ -167,27 +173,33 @@ class LoginActivity : Activity() {
     }
 
     private fun doLogin() {
-        val server = normalizeServer(etServer.text.toString())
+        if (busy) return
+        val server = ServerAddress.normalize(etServer.text.toString())
         val user = etUser.text.toString().trim()
         val pass = etPass.text.toString()
 
         if (server.isEmpty()) {
             setStatus("请填写服务器地址")
             etServer.requestFocus()
+            etServer.showIme(0L)
             return
         }
         if (user.isEmpty()) {
             setStatus("请填写用户名")
             etUser.requestFocus()
+            etUser.showIme(0L)
             return
         }
         if (pass.isEmpty()) {
             setStatus("请填写密码")
             etPass.requestFocus()
+            etPass.showIme(0L)
             return
         }
 
-        setBusy(true, "正在登录…")
+        // 键盘会盖住按钮和状态行，提交后立刻收起来，否则用户看不到任何变化。
+        etPass.hideIme()
+        setBusy(true, "正在连接服务器…")
 
         scope.launch {
             try {
@@ -198,6 +210,7 @@ class LoginActivity : Activity() {
                         token = null,
                         deviceId = deviceId,
                     )
+                    withContext(Dispatchers.Main) { setStatus("正在登录…") }
                     val api = MediaServerFactory.create(
                         kind = kind,
                         baseUrl = server,
@@ -222,15 +235,16 @@ class LoginActivity : Activity() {
                 App.repo.invalidate()
 
                 if (deviceNote != null) {
-                    setStatus("$deviceNote\n设备 ID：${App.session.deviceId}")
+                    setBusy(false, "$deviceNote\n设备 ID：${App.session.deviceId}")
                     btnLogin.postDelayed({ goHome() }, 1600L)
                 } else {
-                    setStatus("登录成功")
+                    setBusy(false, "登录成功")
                     goHome()
                 }
             } catch (e: Throwable) {
                 setBusy(false, friendlyError(e))
                 etPass.requestFocus()
+                etPass.showIme(200L)
             }
         }
     }
@@ -242,23 +256,17 @@ class LoginActivity : Activity() {
 
     private fun setBusy(value: Boolean, text: String) {
         busy = value
-        btnLogin.isEnabled = !value
-        btnLogin.alpha = if (value) 0.5f else 1f
+        // 不用 isEnabled=false：按钮这时正拿着焦点，禁用它会把焦点甩给密码框，
+        // autoIme 立刻又把键盘弹回来，刚收起来的键盘白收了。
+        btnLogin.text = if (value) "正在登录…" else "登录"
+        btnLogin.alpha = if (value) 0.55f else 1f
+        if (value) pbStatus.show() else pbStatus.hide()
         setStatus(text)
     }
 
     private fun setStatus(text: String) {
         tvStatus.text = text
         if (text.isEmpty()) tvStatus.hide() else tvStatus.show()
-    }
-
-    private fun normalizeServer(raw: String): String {
-        var s = raw.trim()
-        if (s.isEmpty()) return ""
-        if (!s.startsWith("http://", true) && !s.startsWith("https://", true)) {
-            s = "https://$s"
-        }
-        return s.trimEnd('/')
     }
 
     private fun friendlyError(e: Throwable): String = when {
