@@ -46,7 +46,7 @@ android {
         minSdk = 23
         targetSdk = 34
         versionCode = commitCount
-        versionName = "0.2.0"
+        versionName = "0.2.1"
 
         buildConfigField("String", "DEFAULT_SERVER", "\"\"")
         buildConfigField("String", "GIT_HASH", "\"$gitHash\"")
