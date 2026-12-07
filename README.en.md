@@ -43,7 +43,7 @@ Nothing beyond what is needed. No flashy interface effects; the focus is playbac
 - **Dynamic library tabs**: tabs come from `/Users/{uid}/Views`. Libraries added or renamed on the server appear after a refresh; unused ones can be hidden in settings.
 - **Automatic source picking**: scores by codec, resolution, bit depth, audio track, bitrate, container and direct-play support; Chinese audio is preferred, and sources with unknown stream information drop straight to the bottom. Settings offer Balanced / Quality First / Speed First.
 - **Automatic decoder fallback**: hardware first (`EXTENSION_RENDERER_MODE_ON`), then FFmpeg software decoding, then the next source; no "choose a decoder" dialog at any point.
-- **Progress sync**: reports playback start, every 10 seconds, and stop to the server; the detail page refreshes progress on return.
+- **Progress sync**: reports on start, pause, seek and stop instead of polling on a timer. The detail page refreshes progress on return.
 - **Large-screen layout**: 4K sets that report themselves as low-density (`density=1.0`) get larger cards and recomputed column counts instead of shrinking into a corner; interface density can be overridden in settings.
 - **Diagnosable**: playback failures are classified as network / renderer / format / audio output; Settings shows device capabilities, runtime tier, screen metrics, the active preset and recent failures.
 - **Old-TV friendly**: a global crash guard restarts at most 3 times within 2 minutes and returns Home; image cache is capped per runtime tier.

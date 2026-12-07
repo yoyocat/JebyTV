@@ -224,6 +224,34 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 字幕颜色走 `CaptionStyleCompat` 的第一个参数（前景色）。因为已经 `setApplyEmbeddedStyles(false)`，ASS 自带的颜色不会盖回来。
 
+### 1.13 进度按事件上报，不定时轮询
+
+原来 `progressTicker` 每 10 秒发一次 `Sessions/Playing/Progress`。一部两小时的片子是 720 次请求，而这条链路的 RTT 是 205ms —— 为了服务端面板上一个没人看的进度条，往本来就紧的带宽里塞了几百次往返。
+
+现在只在状态真的变了的时候报：
+
+| 时机 | 报什么 |
+|---|---|
+| 首次出画（`STATE_READY`） | `Playing`，一次 |
+| 暂停 | `Progress`，`paused = true` |
+| 恢复播放 | `Progress`，`paused = false` |
+| 跳转落定 | `Progress`，`paused = false` |
+| 退出 / 播完 | `Stopped` |
+
+**恢复播放靠 `lastReportPaused` 判断，不能见 `isPlaying` 就报。** `onIsPlayingChanged(true)` 在首次起播时也会触发，那时 `reportStart()` 刚发过 `Playing`，再报一次就是白跑一趟。只有上一次报的是"暂停"才补这一条。
+
+**跳转要防抖。** `scheduleSeekReport()` 先 `removeCallbacks` 再 `postDelayed(1200)`，一次长按连发十几次 `seekTo` 也只报一条。`seekBy` 和 `commitScrub` 两个入口都要挂。
+
+**没有心跳，这是刻意的。** 正常路径全都盖住了：`onStop` 报暂停，`onDestroy` 报停止，播完走 `finishPlayed` 也报。唯一漏的是进程被直接干掉 —— 崩溃、拔电源、强杀，这些都不走生命周期回调。
+
+一开始我拿"LMK 会杀播放中的进程"当理由留了个 2 分钟心跳，是错的。1.4.1 量过：播放时进程 RSS 250MB，但 `oom_score_adj` 是 0，前台播放排在最前面，LMK 挑不到它；而且播放器吃的是 `ByteBuffer.allocateDirect` 的 direct 内存，根本不占那 128MB 的 Java 堆。拿堆上限去推进程会不会被杀，是把两件事混成了一件。
+
+所以剩下的风险只有"异常终止"，频率低、后果轻（回到首页时位置停在最后一次上报处，重看几分钟）。为它换每部片子几十次请求不划算。
+
+真要补这个洞，正确的做法不是网络心跳，是本地落盘：`applyLocalProgress` 现在只改内存里的 `homeCache`，如果改成写 SharedPreferences，下次进详情页时发现本地记录比服务端的 `PlaybackPositionTicks` 新，就用本地的。这条没做，记在这里备选。
+
+服务端面板上的"正在播放"位置会一直停在起播点，直到暂停或退出才更新。用的人不看面板，可以接受。
+
 ---
 
 ## 2. 焦点

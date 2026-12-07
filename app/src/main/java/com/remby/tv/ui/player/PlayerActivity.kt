@@ -79,7 +79,8 @@ class PlayerActivity : Activity() {
         const val SUB_OFF = -2
 
         private const val AUTO_HIDE_MS = 5_000L
-        private const val PROGRESS_INTERVAL_MS = 10_000L
+
+        private const val SEEK_REPORT_DELAY_MS = 1_200L
 
         private const val LINK_SAMPLE_DELAY_MS = 10_000L
         private const val UI_TICK_MS = 500L
@@ -203,6 +204,8 @@ class PlayerActivity : Activity() {
     private var lastSeekTargetMs = -1L
     private var lastSeekIssuedAt = 0L
 
+    private var lastReportPaused: Boolean? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -287,7 +290,7 @@ class PlayerActivity : Activity() {
         super.onStop()
         cancelWatchdog()
         ui.removeCallbacks(uiTicker)
-        ui.removeCallbacks(progressTicker)
+        ui.removeCallbacks(seekReporter)
 
         val p = player ?: return
         if (p.isPlaying) p.pause()
@@ -298,7 +301,6 @@ class PlayerActivity : Activity() {
         super.onStart()
         if (destroyed || player == null) return
         startUiTicker()
-        startProgressTicker()
         startWatchdog()
     }
 
@@ -409,7 +411,6 @@ class PlayerActivity : Activity() {
         newEngine.prepare(buildMediaItem(src, url), resumeMs.coerceAtLeast(0L))
 
         startUiTicker()
-        startProgressTicker()
         startWatchdog()
     }
 
@@ -463,6 +464,7 @@ class PlayerActivity : Activity() {
                 if (isPlaying) {
                     hideHint()
                     hideLoading()
+                    if (lastReportPaused == true) reportProgress(paused = false)
                 }
             }
 
@@ -515,7 +517,7 @@ class PlayerActivity : Activity() {
     private fun releasePlayer() {
         cancelWatchdog()
         ui.removeCallbacks(uiTicker)
-        ui.removeCallbacks(progressTicker)
+        ui.removeCallbacks(seekReporter)
         playerView.player = null
         val dying = engine
         engine = null
@@ -884,6 +886,7 @@ class PlayerActivity : Activity() {
     private fun reportProgress(paused: Boolean) {
         val src = currentSource() ?: return
         val p = player ?: return
+        lastReportPaused = paused
         val pos = p.currentPosition.coerceAtLeast(0L).msToTicks()
         App.bgScope.launch {
             runCatching { App.repo.server.reportProgress(itemId, src.id, playSessionId, pos, paused) }
@@ -900,18 +903,17 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private val progressTicker = object : Runnable {
+    private val seekReporter = object : Runnable {
         override fun run() {
             if (destroyed) return
             val p = player ?: return
             if (p.isPlaying) reportProgress(paused = false)
-            ui.postDelayed(this, PROGRESS_INTERVAL_MS)
         }
     }
 
-    private fun startProgressTicker() {
-        ui.removeCallbacks(progressTicker)
-        ui.postDelayed(progressTicker, PROGRESS_INTERVAL_MS)
+    private fun scheduleSeekReport() {
+        ui.removeCallbacks(seekReporter)
+        ui.postDelayed(seekReporter, SEEK_REPORT_DELAY_MS)
     }
 
     private val uiTicker = object : Runnable {
@@ -1064,6 +1066,7 @@ class PlayerActivity : Activity() {
         p.seekTo(target)
         lastSeekTargetMs = target
         lastSeekIssuedAt = SystemClock.uptimeMillis()
+        scheduleSeekReport()
 
         hideControls()
         showHint("已跳到 ${formatDuration(target)}")
@@ -1200,6 +1203,7 @@ class PlayerActivity : Activity() {
         p.seekTo(clamped)
         lastSeekTargetMs = clamped
         lastSeekIssuedAt = SystemClock.uptimeMillis()
+        scheduleSeekReport()
         tvPosition.text = formatDuration(clamped)
         showHint(if (deltaMs < 0) "后退 10 秒" else "快进 10 秒")
     }
