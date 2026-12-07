@@ -35,7 +35,6 @@ object CodecLabel {
             runtimeTicks = item.runTimeTicks ?: 0L,
             linkMbps = linkMbps,
             policy = policy,
-            // 角标要和实际会播的那个片源一致，否则崩过一次之后角标还写着 4K。
             exclude = App.badSources(item.id),
         ) ?: return null
         val v = src.videoStream ?: return null

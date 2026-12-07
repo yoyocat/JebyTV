@@ -197,7 +197,6 @@ class LoginActivity : Activity() {
             return
         }
 
-        // 键盘会盖住按钮和状态行，提交后立刻收起来，否则用户看不到任何变化。
         etPass.hideIme()
         setBusy(true, "正在连接服务器…")
 
@@ -256,8 +255,6 @@ class LoginActivity : Activity() {
 
     private fun setBusy(value: Boolean, text: String) {
         busy = value
-        // 不用 isEnabled=false：按钮这时正拿着焦点，禁用它会把焦点甩给密码框，
-        // autoIme 立刻又把键盘弹回来，刚收起来的键盘白收了。
         btnLogin.text = if (value) "正在登录…" else "登录"
         btnLogin.alpha = if (value) 0.55f else 1f
         if (value) pbStatus.show() else pbStatus.hide()

@@ -551,6 +551,10 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 媒体库默认按添加日期倒序。以前默认"名称升序"，一进电影就是按拼音排的一大片，最新加的反而在最后。
 
+### 6.6 地址补全
+
+用户只填 `192.168.1.10:8096` 时不能一律补 `https://`：家里跑的 Emby / Jellyfin 默认就是明文 http 的 8096，补成 https 会直接 SSL 失败，而用户只是少打了几个字符。私有网段（10/8、172.16/12、192.168/16、127/8）补 http，其余补 https。规则放在 `ServerAddress` 里，可以单测。
+
 ---
 
 ## 7. 设备与网络
@@ -586,6 +590,8 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 要重试：刚 `requestFocus` 时窗口可能还没拿到输入法焦点，直接调会被忽略；`showSoftInput` 返回 false 也要再来一次。不重试的话，冷启动第一次登录经常"按了没反应"。
 
 按返回键收键盘时，事件被输入法自己吃掉，焦点还留在输入框里 —— 此时按 OK 必须能把键盘重新叫出来。`autoIme()` 里那条"点击就弹键盘"指望不上：它绑的 `OnClickListener` 紧接着被 `wakeSearchBox()` 覆盖了，而后者在输入框已经聚焦时 `requestFocus()` 直接返回 true、什么也不做。所以在 `etSearch` 上用 `setOnKeyListener` 直接接管确认键（down/up 都吃掉，避免留下按下态），up 时 `showIme`。
+
+**登录页提交时先收键盘。** 状态行和按钮就在键盘正下方，不收的话 `setBusy` 改了文案用户也看不见，表现为"按了没反应"。按钮**不禁用**（`isEnabled = false`）：它这时正拿着焦点，禁用会把焦点甩给密码框，`autoIme` 立刻又把键盘弹回来。改用 `busy` 标志挡住重复提交。失败时再把键盘叫回来，否则用户对着一张改不了的表格。
 
 ### 7.4 显示档位
 
@@ -641,7 +647,7 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 **首页渲染两排都要无条件 submit。** `PosterAdapter.submit()` 自己判断"id 和顺序都没变就直接返回"，不再靠调用方"少调一次"来保焦点。以前 `posterAdapter.submit()` 被写在 `else` 分支里，`keepFocus=true` 时海报排永远是空的 —— 表现为"第二次打开应用，最近添加空白"。
 
-**角标只写一个友好词**：4K / 高清 / 标清。不写"1080p HEVC · DTS 5.1"，老人看不懂，也不该他关心。没有信息就不显示，绝不瞎猜。
+**角标只写一个友好词**：4K / 高清 / 标清。不写"1080p HEVC · DTS 5.1"，老人看不懂，也不该他关心。没有信息就不显示，绝不瞎猜。角标选源必须和真正会播的那个用同一套 `exclude`，否则崩过一次之后角标还写着 4K、实际播的是 1080p。
 
 **筛选条件是否过滤"可能播不了"的条目交给调用方。** 过滤会让每页实际条数变少，分页游标必须按**服务端返回的条数**推进，不能按过滤后的条数。
 

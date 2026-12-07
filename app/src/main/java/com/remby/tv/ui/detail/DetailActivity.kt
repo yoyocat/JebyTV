@@ -125,8 +125,6 @@ class DetailActivity : Activity() {
         super.onResume()
         if (!playedSinceResume) return
         playedSinceResume = false
-        // 播放器在 onPause 里已经把位置写进 Repo，片源也还在内存里，
-        // 回来只需要重算按钮。再问一次服务端纯属多余，还压在返回键的响应上。
         item?.let { btnPlay.text = playButtonText(positionMs(it)) }
     }
 

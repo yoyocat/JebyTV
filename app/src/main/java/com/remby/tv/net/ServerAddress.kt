@@ -4,12 +4,6 @@ import java.util.Locale
 
 object ServerAddress {
 
-    /**
-     * 补全协议头，去掉结尾斜杠。
-     *
-     * 没写协议头时不能一律补 https：家里跑的 Emby / Jellyfin 默认就是 `http://IP:8096`，
-     * 补成 https 会直接 SSL 失败，而用户只是少打了几个字符。
-     */
     fun normalize(raw: String): String {
         var s = raw.trim()
         if (s.isEmpty()) return ""

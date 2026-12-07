@@ -124,10 +124,6 @@ class App : Application(), ImageLoaderFactory {
         private const val RESTART_DELAY_MS = 700L
         private const val RESTART_WINDOW_MS = 1_500L
 
-        /**
-         * 崩溃时正在播的片源。只在本进程内有效 —— 处理器在进程被杀之前读它，
-         * 不需要落盘；正常退出播放器时由 PlayerActivity 清空。
-         */
         @Volatile
         var playingItem: String? = null
             private set
@@ -144,7 +140,6 @@ class App : Application(), ImageLoaderFactory {
             playingSource = sourceId
         }
 
-        /** 崩过的片源，按条目查。选源时跳过它们，重启才有意义。 */
         fun badSources(itemId: String): Set<String> {
             if (itemId.isEmpty()) return emptySet()
             val prefix = "$itemId|"
@@ -155,7 +150,6 @@ class App : Application(), ImageLoaderFactory {
                 .toSet()
         }
 
-        /** 启动时读一次。海报每次绑定都会问，不能每次都去碰磁盘。 */
         private fun loadBadSources() {
             badList = instance.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
                 .getString(BAD_SOURCES, null)
@@ -224,8 +218,6 @@ class App : Application(), ImageLoaderFactory {
         val now = System.currentTimeMillis()
         val last = sp.getLong(CRASH_TS, 0L)
         val count = if (now - last > CRASH_WINDOW_MS) 1 else sp.getInt(CRASH_COUNT, 0) + 1
-        // commit 而不是 apply：默认处理器紧接着就杀进程，异步落盘会丢，
-        // 计数器永远停在 1，这道闸就形同虚设。
         sp.edit().putLong(CRASH_TS, now).putInt(CRASH_COUNT, count).commit()
         return count <= 1
     }
@@ -243,9 +235,6 @@ class App : Application(), ImageLoaderFactory {
         }
         val pi = PendingIntent.getActivity(this, 1001, intent, flags)
         val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        // set() 从 API 19 起就是非精确闹钟，什么时候响完全由系统定。
-        // setWindow 至少把推迟的幅度框住，也不用申请精确闹钟权限。
-        // 用 ELAPSED_REALTIME 而不是 RTC：开机对时跳一下，RTC 的 700ms 可能变成几分钟。
         am.setWindow(
             AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + RESTART_DELAY_MS,

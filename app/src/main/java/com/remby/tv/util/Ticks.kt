@@ -23,11 +23,6 @@ fun formatDuration(ms: Long): String {
 fun playButtonText(positionMs: Long): String =
     if (positionMs > 30_000L) "继续播放 ${formatDuration(positionMs)}" else "开始播放"
 
-/**
- * 该从哪儿续播。刚退出播放器时本机记的位置比服务端新（上报还没落地），
- * 本地有记录就完全采信本地——包括 0：把进度拖回开头再退出，不能又跳回老位置。
- * 看到 95% 以上按看完处理，回到 0，和服务端标记已播放的口径一致。
- */
 fun resumePositionMs(serverTicks: Long, localTicks: Long?, totalTicks: Long): Long {
     val best = (localTicks ?: serverTicks).ticksToMs()
     val total = totalTicks.ticksToMs()
