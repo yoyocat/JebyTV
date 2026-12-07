@@ -320,6 +320,15 @@ class PlayerActivity : Activity() {
         wantSub = intent?.getIntExtra(E_SUB, TRACK_AUTO) ?: TRACK_AUTO
     }
 
+    override fun onPause() {
+        super.onPause()
+        // 详情页在 onResume 里读这个位置改按钮，而 onDestroy 比 onResume 晚，
+        // 写在那儿的话按钮只能等服务端刷新回来才变。
+        val p = player ?: return
+        if (p.playbackState == Player.STATE_IDLE) return
+        App.repo.rememberPosition(itemId, p.currentPosition.coerceAtLeast(0L).msToTicks())
+    }
+
     override fun onStop() {
         super.onStop()
         cancelWatchdog()
@@ -942,6 +951,8 @@ class PlayerActivity : Activity() {
             resumeMs
         }
         App.repo.applyLocalProgress(itemId, pos.msToTicks())
+        // 详情页正等着这个位置改按钮，上报是异步的，先在本机记一份
+        App.repo.rememberPosition(itemId, pos.msToTicks())
 
         val src = currentSource() ?: return
         App.bgScope.launch {

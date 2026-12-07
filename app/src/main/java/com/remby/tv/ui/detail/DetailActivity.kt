@@ -27,6 +27,7 @@ import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.player.PlayerActivity
 import com.remby.tv.util.playButtonText
+import com.remby.tv.util.resumePositionMs
 import com.remby.tv.util.ticksToMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,10 +123,11 @@ class DetailActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (playedSinceResume) {
-            playedSinceResume = false
-            item?.let { refresh(it.id) }
-        }
+        if (!playedSinceResume) return
+        playedSinceResume = false
+        // 播放器在 onPause 里已经把位置写进 Repo，片源也还在内存里，
+        // 回来只需要重算按钮。再问一次服务端纯属多余，还压在返回键的响应上。
+        item?.let { btnPlay.text = playButtonText(positionMs(it)) }
     }
 
     override fun onDestroy() {
@@ -198,8 +200,11 @@ class DetailActivity : Activity() {
         refreshPickers()
     }
 
-    private fun positionMs(it: BaseItem): Long =
-        (it.userData?.playbackPositionTicks ?: 0L).ticksToMs()
+    private fun positionMs(it: BaseItem): Long = resumePositionMs(
+        serverTicks = it.userData?.playbackPositionTicks ?: 0L,
+        localTicks = App.repo.localPosition(it.id),
+        totalTicks = it.runTimeTicks ?: 0L,
+    )
 
     private fun currentSource(): MediaSource? = sources.getOrNull(sourceIdx)
 

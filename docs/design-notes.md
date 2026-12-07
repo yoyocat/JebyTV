@@ -131,6 +131,10 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 `reportStopped()` 以前是 `currentPosition.takeIf { it > 0 } ?: resumeMs`，把 0 当成"没播过"。现在双击左键能回到开头，0 是用户自己选的位置，得照写。
 
+位置除了上报服务端，还要在 `onPause` 写进 `Repo.localPositions`。详情页的 `onResume` 比播放器的 `onDestroy` 早，写在 `onDestroy` 里就赶不上，按钮只能等服务端刷新。本地记录只采信 30 秒，过了以服务端为准。
+
+详情页回到前台不再请求服务端：片源还在内存里，位置刚写过，那一趟请求纯属多余，还压在返回键的响应上。首次进入是另一回事——intent 里没带 `mediaSources`，片源、音轨、字幕都得靠那一次 `loadItem`。
+
 ### 1.7 遥控器语义（用户定的，别改）
 
 | 状态 | 键 | 行为 |

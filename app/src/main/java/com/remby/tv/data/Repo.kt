@@ -10,11 +10,13 @@ import com.remby.tv.api.model.QueryResult
 import com.remby.tv.api.model.UserData
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.ConcurrentHashMap
 
 class Repo(private val session: Session) {
 
     private companion object {
         const val TAG = "JebyTV"
+        const val LOCAL_TRUST_MS = 30_000L
     }
 
     @Volatile
@@ -143,6 +145,25 @@ class Repo(private val session: Session) {
             userData = (old.userData ?: UserData()).copy(playbackPositionTicks = positionTicks),
         )
         homeCache = c.copy(resume = list)
+    }
+
+    /**
+     * 播放器退出时写下的位置。详情页回到前台时先用它算按钮，不必等下一次
+     * Items 请求回来——服务端那边的 Stopped 上报是异步的，回来时经常还没落地。
+     *
+     * 只在这段时间内采信：过了就说明服务端早该收到了，以服务端为准。
+     */
+    private val localPositions = ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    fun rememberPosition(itemId: String, positionTicks: Long) {
+        if (itemId.isEmpty()) return
+        localPositions[itemId] = positionTicks.coerceAtLeast(0L) to SystemClock.elapsedRealtime()
+    }
+
+    /** null 表示没有可采信的本地记录，调用方用服务端的值。 */
+    fun localPosition(itemId: String): Long? {
+        val (ticks, at) = localPositions[itemId] ?: return null
+        return if (SystemClock.elapsedRealtime() - at <= LOCAL_TRUST_MS) ticks else null
     }
 
     suspend fun loadItem(itemId: String): BaseItem {
