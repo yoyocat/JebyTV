@@ -2,7 +2,6 @@ package com.remby.tv.data
 
 import com.remby.tv.App
 import com.remby.tv.api.model.BaseItem
-import com.remby.tv.api.model.videoStream
 import com.remby.tv.settings.SourcePolicy
 
 object CodecLabel {
@@ -37,9 +36,8 @@ object CodecLabel {
             policy = policy,
             exclude = App.badSources(item.id),
         ) ?: return null
-        val v = src.videoStream ?: return null
-        if (v.height <= 0) return null
-        val h = v.effectiveHeight
+        val h = SourcePicker.effectiveHeight(src)
+        if (h <= 0) return null
         return when {
             h >= 2000 -> "4K"
             h >= 1000 -> "高清"

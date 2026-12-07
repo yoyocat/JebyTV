@@ -14,28 +14,53 @@ object SourcePicker {
         "vc1", "av1", "vp9", "vp8", "wmv3", "msmpeg4v3", "theora", "rv40", "flv1",
     )
 
+    private val HEIGHT_IN_NAME = Regex("(?i)(?<![0-9])(2160|1440|1080|720|576|480)p(?![0-9])")
+    private val DIMENSION_IN_NAME = Regex("(?i)(?<![0-9])([1-9][0-9]{2,3})x([1-9][0-9]{2,3})(?![0-9])")
+    private val HEVC_IN_NAME = Regex("(?i)(?<![a-z0-9])(?:h\\.?265|x265|hevc)(?![a-z0-9])")
+    private val H264_IN_NAME = Regex("(?i)(?<![a-z0-9])(?:h\\.?264|x264|avc)(?![a-z0-9])")
+
+    fun nameHeight(name: String?): Int {
+        val text = name ?: return 0
+        HEIGHT_IN_NAME.find(text)?.let { return it.groupValues[1].toInt() }
+        DIMENSION_IN_NAME.find(text)?.let { return it.groupValues[2].toInt() }
+        return 0
+    }
+
+    fun nameCodec(name: String?): String? {
+        val text = name ?: return null
+        return when {
+            HEVC_IN_NAME.containsMatchIn(text) -> "hevc"
+            H264_IN_NAME.containsMatchIn(text) -> "h264"
+            else -> null
+        }
+    }
+
+    fun effectiveHeight(src: MediaSource): Int =
+        src.videoStream?.effectiveHeight?.takeIf { it > 0 } ?: nameHeight(src.name)
+
+    fun effectiveCodec(src: MediaSource): String =
+        src.videoStream?.codecLower?.takeIf { it.isNotEmpty() } ?: nameCodec(src.name).orEmpty()
+
     fun score(
         src: MediaSource,
         runtimeTicks: Long,
         linkMbps: Double? = null,
         policy: SourcePolicy = SourcePolicy.BALANCED,
     ): Int {
-        val streams = src.mediaStreams
-        if (streams.isNullOrEmpty()) return -200
-
         val v = src.videoStream
         val a = src.audioStream
+        val codec = effectiveCodec(src)
 
         var s = 100
 
-        s -= when (v?.codecLower) {
-            "h264", "mpeg2video" -> 0
-            "hevc", "h265" -> 4
-            null -> 30
+        s -= when {
+            codec.isEmpty() -> 30
+            codec == "h264" || codec == "mpeg2video" -> 0
+            codec == "hevc" || codec == "h265" -> 4
             else -> 150
         }
 
-        val h = v?.effectiveHeight ?: 0
+        val h = effectiveHeight(src)
         s -= when {
             h > policy.largeHeightThreshold -> policy.largePenalty
             h > policy.fhdHeightThreshold -> policy.fhdPenalty
