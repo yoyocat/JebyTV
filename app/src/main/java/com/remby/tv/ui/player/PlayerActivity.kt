@@ -13,6 +13,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.media3.common.C
@@ -90,6 +91,19 @@ class PlayerActivity : Activity() {
         private const val SEEK_STEP_MS = 10_000L
         private const val SEEK_THROTTLE_MS = 130L
 
+        // 长按快进：按住 450ms 才进入，避免单次按键误触发；之后每 150ms 走一步，
+        // 步长复用进度条拖动那套阶梯，两种入口的手感保持一致。
+        private const val HOLD_DELAY_MS = 450L
+        private const val HOLD_TICK_MS = 150L
+
+        // 双击窗口从松手开始算。350ms 是触屏的节奏，遥控器按下去到松开本身就要
+        // 一两百毫秒，两下之间再隔三百，用户按得再快也够不着。
+        private const val DOUBLE_TAP_MS = 500L
+
+        // 双击右键跳到片尾，留 5 秒余量：正好落在结尾会触发 STATE_ENDED，
+        // finishPlayed() 直接把播放器关掉，用户就看不到最后一幕了。
+        private const val END_MARGIN_MS = 5_000L
+
         private const val SCRUB_STEP_1 = 10_000L
         private const val SCRUB_STEP_2 = 30_000L
         private const val SCRUB_STEP_3 = 60_000L
@@ -149,6 +163,12 @@ class PlayerActivity : Activity() {
     private lateinit var loadingPanel: View
     private lateinit var tvLoading: TextView
 
+    private lateinit var holdPanel: View
+    private lateinit var tvHoldTitle: TextView
+    private lateinit var tvHoldPosition: TextView
+    private lateinit var tvHoldDuration: TextView
+    private lateinit var holdBar: ProgressBar
+
     private var loadingVisible = false
 
     private var slideAnim: ValueAnimator? = null
@@ -204,6 +224,14 @@ class PlayerActivity : Activity() {
     private var lastSeekTargetMs = -1L
     private var lastSeekIssuedAt = 0L
 
+    private var holdDir = 0
+    private var holdStartAt = 0L
+
+    /** 上一次「短按」的方向和松手时刻，只用来判断下一次按下是不是双击的第二下。 */
+    private var lastTapDir = 0
+    private var lastTapAt = 0L
+    private var pendingDouble = false
+
     private var lastReportPaused: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -224,6 +252,12 @@ class PlayerActivity : Activity() {
         tvError = findViewById(R.id.tvError)
         loadingPanel = findViewById(R.id.loadingPanel)
         tvLoading = findViewById(R.id.tvLoading)
+
+        holdPanel = findViewById(R.id.holdPanel)
+        tvHoldTitle = findViewById(R.id.tvHoldTitle)
+        tvHoldPosition = findViewById(R.id.tvHoldPosition)
+        tvHoldDuration = findViewById(R.id.tvHoldDuration)
+        holdBar = findViewById(R.id.holdBar)
 
         applySubtitleStyle()
 
@@ -289,6 +323,7 @@ class PlayerActivity : Activity() {
     override fun onStop() {
         super.onStop()
         cancelWatchdog()
+        stopHold()
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(seekReporter)
 
@@ -519,6 +554,7 @@ class PlayerActivity : Activity() {
 
     private fun releasePlayer() {
         cancelWatchdog()
+        stopHold()
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(seekReporter)
         App.markPlaying(null, null)
@@ -898,7 +934,13 @@ class PlayerActivity : Activity() {
     }
 
     private fun reportStopped() {
-        val pos = player?.currentPosition?.takeIf { it > 0 } ?: resumeMs
+        val p = player
+        // 位置 0 是合法值（双击左键回到开头后退出），不能像以前那样当成「没播过」退回 resumeMs
+        val pos = if (p != null && p.playbackState != Player.STATE_IDLE) {
+            p.currentPosition.coerceAtLeast(0L)
+        } else {
+            resumeMs
+        }
         App.repo.applyLocalProgress(itemId, pos.msToTicks())
 
         val src = currentSource() ?: return
@@ -1158,12 +1200,12 @@ class PlayerActivity : Activity() {
         loadingPanel.hide()
     }
 
-    private fun showHint(text: String) {
+    private fun showHint(text: String, durationMs: Long = HINT_MS) {
         if (loadingVisible) return
         tvHint.text = text
         tvHint.show()
         ui.removeCallbacks(hideHintRunnable)
-        ui.postDelayed(hideHintRunnable, HINT_MS)
+        ui.postDelayed(hideHintRunnable, durationMs)
     }
 
     private val hideHintRunnable = Runnable { tvHint.hide() }
@@ -1195,21 +1237,104 @@ class PlayerActivity : Activity() {
         if (controlsVisible) resetAutoHide()
     }
 
-    private fun seekBy(deltaMs: Long) {
+    private fun seekBy(deltaMs: Long, fromHold: Boolean = false) {
         val p = player ?: return
-        val now = System.currentTimeMillis()
+        val now = SystemClock.uptimeMillis()
         if (now - lastSeekAt < SEEK_THROTTLE_MS) return
         lastSeekAt = now
 
         val dur = p.duration
-        val target = (p.currentPosition + deltaMs).coerceAtLeast(0L)
+        // 连按时 currentPosition 还没追上上一次 seek，用 livePositionMs 才不会原地打转
+        val target = (livePositionMs(p) + deltaMs).coerceAtLeast(0L)
         val clamped = if (dur > 0) target.coerceAtMost(dur) else target
         p.seekTo(clamped)
         lastSeekTargetMs = clamped
         lastSeekIssuedAt = SystemClock.uptimeMillis()
         scheduleSeekReport()
         tvPosition.text = formatDuration(clamped)
-        showHint(if (deltaMs < 0) "后退 10 秒" else "快进 10 秒")
+        // 长按期间由底部面板负责反馈，中间再弹一条就是两个提示打架
+        if (!fromHold) {
+            showHint((if (deltaMs < 0) "快退 " else "快进 ") + stepLabel(kotlin.math.abs(deltaMs)))
+        }
+    }
+
+    private fun stepLabel(ms: Long): String {
+        val seconds = (ms / 1_000L).toInt()
+        return if (seconds < 60) "$seconds 秒" else "${seconds / 60} 分钟"
+    }
+
+    private fun holdStep(heldMs: Long): Long = when {
+        heldMs >= SCRUB_TIER_4_MS -> SCRUB_STEP_4
+        heldMs >= SCRUB_TIER_3_MS -> SCRUB_STEP_3
+        heldMs >= SCRUB_TIER_2_MS -> SCRUB_STEP_2
+        else -> SCRUB_STEP_1
+    }
+
+    /**
+     * 长按的推进器。不依赖遥控器的按键重复事件：有些电视遥控器按住只发一次 DOWN，
+     * 靠 repeatCount 判断的话按住就没反应了。
+     */
+    private val holdTicker = object : Runnable {
+        override fun run() {
+            if (holdDir == 0) return
+            seekBy(holdDir * holdStep(SystemClock.uptimeMillis() - holdStartAt), fromHold = true)
+            showHoldPanel()
+            ui.postDelayed(this, HOLD_TICK_MS)
+        }
+    }
+
+    /**
+     * 长按期间的进度条。只靠中间那行字，用户只知道「在快进」，
+     * 不知道已经走到哪儿、离目标还有多远。
+     */
+    private fun showHoldPanel() {
+        tvHoldTitle.text = if (holdDir < 0) "快退" else "快进"
+        val p = player ?: return
+        val pos = livePositionMs(p)
+        val dur = p.duration
+        tvHoldPosition.text = formatDuration(pos)
+        tvHoldDuration.text = if (dur > 0L) formatDuration(dur) else "--:--"
+        holdBar.progress = progressFor(pos)
+        if (holdPanel.visibility != View.VISIBLE) holdPanel.show()
+    }
+
+    private fun hideHoldPanel() {
+        if (holdPanel.visibility == View.VISIBLE) holdPanel.hide()
+    }
+
+    private fun beginHold(dir: Int, from: Long) {
+        holdDir = dir
+        holdStartAt = from
+        ui.removeCallbacks(holdTicker)
+        ui.postDelayed(holdTicker, HOLD_DELAY_MS)
+    }
+
+    private fun stopHold() {
+        pendingDouble = false
+        hideHoldPanel()
+        // 中间按了别的键，这一串点击就断了，下一按重新算
+        lastTapDir = 0
+        lastTapAt = 0L
+        if (holdDir == 0) return
+        holdDir = 0
+        ui.removeCallbacks(holdTicker)
+    }
+
+    private fun jumpToEdge(dir: Int) {
+        val p = player ?: return
+        val dur = p.duration
+        val target = when {
+            dir < 0 -> 0L
+            dur > 0L -> (dur - END_MARGIN_MS).coerceAtLeast(0L)
+            else -> return
+        }
+        p.seekTo(target)
+        lastSeekTargetMs = target
+        lastSeekIssuedAt = SystemClock.uptimeMillis()
+        scheduleSeekReport()
+        tvPosition.text = formatDuration(target)
+        // 跳这么远，提示留久一点，不然用户还没看清就没了
+        showHint(if (dir < 0) "回到开头" else "跳到结尾", 1_600L)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1222,6 +1347,9 @@ class PlayerActivity : Activity() {
         }
 
         val down = event.action == KeyEvent.ACTION_DOWN
+        if (event.keyCode != KeyEvent.KEYCODE_DPAD_LEFT && event.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) {
+            stopHold()
+        }
 
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER,
@@ -1247,13 +1375,13 @@ class PlayerActivity : Activity() {
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!down) return true
-                return onHorizontal(-1, event.repeatCount > 0)
+                if (down) onHorizontal(-1, event.repeatCount) else endHorizontal(-1)
+                return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!down) return true
-                return onHorizontal(1, event.repeatCount > 0)
+                if (down) onHorizontal(1, event.repeatCount) else endHorizontal(1)
+                return true
             }
 
             KeyEvent.KEYCODE_DPAD_UP -> {
@@ -1316,18 +1444,60 @@ class PlayerActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun onHorizontal(dir: Int, repeat: Boolean): Boolean {
-        if (!controlsVisible) {
-            seekBy(dir * SEEK_STEP_MS)
-            return true
+    private fun onHorizontal(dir: Int, repeatCount: Int) {
+        if (controlsVisible) {
+            if (!scrubActive) {
+                seekBar.requestFocus()
+                if (!scrubActive) beginScrub()
+            }
+            moveScrub(dir, repeatCount > 0)
+            resetAutoHide()
+            return
         }
-        if (!scrubActive) {
-            seekBar.requestFocus()
-            if (!scrubActive) beginScrub()
+
+        // 系统给的重复事件不处理，否则会和自己的 ticker 叠成双倍速度
+        if (repeatCount > 0) return
+
+        val now = SystemClock.uptimeMillis()
+        // 双击窗口从上一回的松手开始算，按下去到松开这段时间不算在内
+        val isDouble = dir == lastTapDir && lastTapAt > 0L && now - lastTapAt <= DOUBLE_TAP_MS
+
+        if (isDouble) {
+            // 第二下先不动。按下去很快松开是双击，按住不放是快进，得等松手才分得清；
+            // 先跳 10 秒再跳片头，中间那一下是白闪的。
+            pendingDouble = true
+            lastTapDir = 0
+            lastTapAt = 0L
+            beginHold(dir, now)
+            return
         }
-        moveScrub(dir, repeat)
-        resetAutoHide()
-        return true
+
+        pendingDouble = false
+        seekBy(dir * SEEK_STEP_MS)
+        beginHold(dir, now)
+    }
+
+    private fun endHorizontal(dir: Int) {
+        if (holdDir != dir) return
+        val held = SystemClock.uptimeMillis() - holdStartAt
+        val double = pendingDouble && held < HOLD_DELAY_MS
+        stopHold()
+
+        if (double) {
+            jumpToEdge(dir)
+            return
+        }
+        if (held >= HOLD_DELAY_MS) {
+            // 长按结束，落点用一条提示交代；下一次按下重新算双击
+            lastTapDir = 0
+            lastTapAt = 0L
+            val p = player ?: return
+            showHint(formatDuration(livePositionMs(p)))
+            return
+        }
+        // 只有短按才记成「一次点击」，否则长按完再按一下会被误判成双击
+        lastTapDir = dir
+        lastTapAt = SystemClock.uptimeMillis()
     }
 
     private fun finishPlayed() {
