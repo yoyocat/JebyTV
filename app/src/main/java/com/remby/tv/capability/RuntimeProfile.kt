@@ -10,6 +10,12 @@ enum class RuntimeProfile {
     val posterMaxHeight: Int
         get() = if (this == LITE) 480 else 720
 
+    fun posterMaxHeight(density: Float): Int {
+        if (this == LITE || density <= 2f) return posterMaxHeight
+        val factor = (density / 2f).coerceAtMost(2f)
+        return (posterMaxHeight * factor).toInt()
+    }
+
     val bufferMinMs: Int
         get() = if (this == LITE) 15_000 else 20_000
 

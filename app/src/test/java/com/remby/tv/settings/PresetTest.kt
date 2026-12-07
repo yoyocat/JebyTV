@@ -2,6 +2,7 @@ package com.remby.tv.settings
 
 import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.MediaStream
+import com.remby.tv.capability.RuntimeProfile
 import com.remby.tv.data.SourcePicker
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +57,39 @@ class PresetTest {
         val p = DisplayProfile.resolve(3840, 1f, LayoutPreset.COMPACT)
         assertEquals(1f, p.scale)
         assertEquals(DisplayProfile.BASE_SPAN, p.gridSpan)
+    }
+
+    @Test
+    fun `8k panel at high density matches 4k layout`() {
+        val p = DisplayProfile.resolve(7680, 4f, LayoutPreset.AUTO)
+        val k4 = DisplayProfile.resolve(3840, 2f, LayoutPreset.AUTO)
+        assertEquals(k4.scale, p.scale)
+        assertEquals(k4.gridSpan, p.gridSpan)
+    }
+
+    @Test
+    fun `8k panel reporting 4k density enlarges cards instead of doubling columns`() {
+        val p = DisplayProfile.resolve(7680, 2f, LayoutPreset.AUTO)
+        val k4 = DisplayProfile.resolve(3840, 1f, LayoutPreset.AUTO)
+        assertEquals(1.5f, p.scale)
+        assertEquals(k4.gridSpan, p.gridSpan)
+    }
+
+    @Test
+    fun `span never exceeds the cap on absurdly wide dp`() {
+        listOf(1f, 1.5f, 2f, 4f).forEach { density ->
+            val p = DisplayProfile.resolve(7680, density, LayoutPreset.AUTO)
+            assertTrue(p.gridSpan in DisplayProfile.BASE_SPAN..DisplayProfile.MAX_SPAN)
+        }
+    }
+
+    @Test
+    fun `poster height grows with density but not on the lite tier`() {
+        assertEquals(720, RuntimeProfile.STANDARD.posterMaxHeight(2f))
+        assertEquals(1080, RuntimeProfile.STANDARD.posterMaxHeight(3f))
+        assertEquals(1440, RuntimeProfile.STANDARD.posterMaxHeight(4f))
+        assertEquals(1440, RuntimeProfile.STANDARD.posterMaxHeight(8f))
+        assertEquals(480, RuntimeProfile.LITE.posterMaxHeight(4f))
     }
 
     @Test

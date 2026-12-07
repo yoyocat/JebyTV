@@ -53,6 +53,9 @@ class App : Application(), ImageLoaderFactory {
         var bufferBudgetBytes: Int = 0
             private set
 
+        var displayDensity: Float = 1f
+            private set
+
         private const val LINK_TTL_MS = 10 * 60_000L
 
         @Volatile
@@ -105,7 +108,8 @@ class App : Application(), ImageLoaderFactory {
                 else -> "自动（外语片开${subtitleLangLabel}）"
             }
 
-        val detailPosterHeightPx: Int get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight)
+        val detailPosterHeightPx: Int
+            get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight(displayDensity))
 
         val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -121,6 +125,7 @@ class App : Application(), ImageLoaderFactory {
         capabilities = DeviceCapabilities.detect(this)
         runtimeProfile = RuntimeProfile.decide(capabilities)
         bufferBudgetBytes = runtimeProfile.bufferBudgetBytes(capabilities.totalMemMb)
+        displayDensity = resources.displayMetrics.density
         session = Session(this)
         repo = Repo(session)
         installCrashGuard()

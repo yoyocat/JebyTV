@@ -577,6 +577,14 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 `displayProfile().scale` 在低密度大屏上把卡片等比放大，`AUTO` / `COMPACT` 时 `scale = 1`。
 
+**分档看 dp 宽度，不看 density。** 原来的阶梯按 density 判（`d >= 1.9` → 1.0 倍），背后假设"density 越高屏越小"。4K 面板上这假设成立：宽度固定 3840，density 和 dp 宽度严格反向。8K 上不成立 —— 7680@2.0 的 dp 宽度是 3840，和 4K@1.0 是同一块屏的同一档，但 density 2.0 会被判成"正常密度"，列数算成 31。
+
+改成按 `widthDp` 分：< 2000 → 1.0，< 3000 → 1.25，其余 1.5。4K 三种 density 的结果和改之前完全一致（1920 / 2560 / 3840 dp 分别对应 1.0 / 1.25 / 1.5），8K 则自动落到和同尺寸 4K 相同的档位。
+
+**列数封顶 20。** 上限不是拍的：4K 低密度那档本来就会算到 20，再宽只会让卡片缩成邮票。8K 面板报 1.5 / 1.0 这种密度时 dp 宽度能到 5120 / 7680，不设限会算出 27 / 41 列，D-pad 根本走不动。
+
+**海报高度跟 density 走，不跟面板宽度走。** 图片按 px 请求，同一块屏在 8K 上是 4K 的 2 倍 px，所以 `posterMaxHeight` 乘 `density / 2`，封顶 2 倍（720 → 1440）。LITE 档不参与：那档存在的理由就是省堆，480 不动。
+
 `allowScaledOverflow` 按各列表**自己的 XML padding** 乘系数，`scale == 1` 直接 return。写死一套 10/8/10/6 会在 1080p 上把 `rvGrid`/`rvSearch` 底部改 2dp、`rvRecent` 顶部改 2dp。
 
 各列表为了聚焦放大 1.06 倍都开了 `clipChildren=false`，但**竖直滚动**时滚出上边的那一行也会画出来，直接压到标签条上。所以内容区 `content` 改 `clipChildren=true` —— 内容区是画布，越界一律不画。放大余量在各列表自己的 padding 里，不受影响。
