@@ -1,5 +1,6 @@
 package com.remby.tv.data
 
+import com.remby.tv.App
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.settings.SourcePolicy
@@ -34,6 +35,8 @@ object CodecLabel {
             runtimeTicks = item.runTimeTicks ?: 0L,
             linkMbps = linkMbps,
             policy = policy,
+            // 角标要和实际会播的那个片源一致，否则崩过一次之后角标还写着 4K。
+            exclude = App.badSources(item.id),
         ) ?: return null
         val v = src.videoStream ?: return null
         if (v.height <= 0) return null

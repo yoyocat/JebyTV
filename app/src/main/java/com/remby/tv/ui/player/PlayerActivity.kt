@@ -363,6 +363,7 @@ class PlayerActivity : Activity() {
             runtimeTicks = list.firstOrNull()?.runTimeTicks ?: 0L,
             linkMbps = App.linkMbps,
             policy = App.sourcePreset.policy,
+            exclude = App.badSources(itemId),
         ) ?: return 0
         return list.indexOf(best).coerceAtLeast(0)
     }
@@ -398,6 +399,8 @@ class PlayerActivity : Activity() {
         player?.let { if (it.currentPosition > 0) resumeMs = it.currentPosition }
         releasePlayer()
         renderedThisSource = false
+        // 崩在解码器里时，Java 层的 try/catch 抓不到，只有崩溃处理器能读到这一对 id。
+        App.markPlaying(itemId, src.id)
 
         showLoading(if (softLevel > 0) "正在换一种解码方式…" else "正在打开…")
         Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel ${url.substringBefore('?')}")
@@ -518,6 +521,7 @@ class PlayerActivity : Activity() {
         cancelWatchdog()
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(seekReporter)
+        App.markPlaying(null, null)
         playerView.player = null
         val dying = engine
         engine = null

@@ -190,6 +190,7 @@ class DetailActivity : Activity() {
                     runtimeTicks = it.runTimeTicks ?: 0L,
                     linkMbps = App.linkMbps,
                     policy = App.sourcePreset.policy,
+                    exclude = App.badSources(it.id),
                 )
                 sourceIdx = srcs.indexOf(best).coerceAtLeast(0)
             }
@@ -249,9 +250,11 @@ class DetailActivity : Activity() {
 
     private fun pickSource() {
         if (sources.size <= 1) return
+        val bad = item?.let { App.badSources(it.id) }.orEmpty()
         val labels = sources.mapIndexed { i, s ->
             val size = sizeLabel(s.size)
-            "${i + 1}. ${sourceLabel(s)}" + if (size.isEmpty()) "" else " · $size"
+            val mark = if (s.id in bad) "（上次崩溃）" else ""
+            "${i + 1}. ${sourceLabel(s)}" + if (size.isEmpty()) mark else " · $size$mark"
         }.toTypedArray()
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle("选择片源")

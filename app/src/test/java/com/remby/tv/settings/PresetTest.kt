@@ -126,6 +126,33 @@ class PresetTest {
         )
     }
 
+    @Test
+    fun `picker skips the source that crashed last time`() {
+        val fhd = source(id = "fhd", height = 1080, codec = "h264", mbps = 8.0)
+        val uhd = source(id = "uhd", height = 2160, codec = "hevc", mbps = 20.0)
+        val sources = listOf(fhd, uhd)
+
+        assertEquals("uhd", SourcePicker.pick(sources, 10_000_000L, policy = SourcePreset.QUALITY.policy)?.id)
+        assertEquals(
+            "fhd",
+            SourcePicker.pick(
+                sources = sources,
+                runtimeTicks = 10_000_000L,
+                policy = SourcePreset.QUALITY.policy,
+                exclude = setOf("uhd"),
+            )?.id,
+        )
+    }
+
+    @Test
+    fun `picker falls back to the full list when every source is excluded`() {
+        val only = source(id = "only", height = 1080, codec = "h264", mbps = 8.0)
+        assertEquals(
+            "only",
+            SourcePicker.pick(listOf(only), 10_000_000L, exclude = setOf("only"))?.id,
+        )
+    }
+
     private fun source(id: String, height: Int, codec: String, mbps: Double): MediaSource {
         val video = MediaStream(
             type = "Video",

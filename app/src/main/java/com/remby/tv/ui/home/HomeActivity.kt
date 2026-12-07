@@ -68,6 +68,7 @@ class HomeActivity : Activity() {
 
     companion object {
         const val EXTRA_CRASH_RESTART = "crash_restart"
+        const val EXTRA_CRASH_PLAYBACK = "crash_playback"
 
         private const val BACK_EXIT_WINDOW = 2200L
 
@@ -314,7 +315,11 @@ class HomeActivity : Activity() {
         loadLibrariesFromServer()
 
         if (intent?.getBooleanExtra(EXTRA_CRASH_RESTART, false) == true) {
-            toast("刚才播放出了点问题，已经回到首页")
+            val duringPlayback = intent.getBooleanExtra(EXTRA_CRASH_PLAYBACK, false)
+            toast(
+                if (duringPlayback) "刚才播放出了点问题，已经回到首页"
+                else "刚才出了点问题，已经回到首页"
+            )
         }
     }
 

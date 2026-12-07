@@ -117,6 +117,69 @@ class App : Application(), ImageLoaderFactory {
         private const val CRASH_COUNT = "crash_count"
         private const val CRASH_LOG = "crash.log"
         private const val MAX_LOG = 96 * 1024
+        private const val CRASH_PREFS = "remby_crash"
+        private const val CRASH_WINDOW_MS = 120_000L
+        private const val BAD_SOURCES = "bad_sources"
+        private const val BAD_MAX = 64
+        private const val RESTART_DELAY_MS = 700L
+        private const val RESTART_WINDOW_MS = 1_500L
+
+        /**
+         * 崩溃时正在播的片源。只在本进程内有效 —— 处理器在进程被杀之前读它，
+         * 不需要落盘；正常退出播放器时由 PlayerActivity 清空。
+         */
+        @Volatile
+        var playingItem: String? = null
+            private set
+
+        @Volatile
+        var playingSource: String? = null
+            private set
+
+        @Volatile
+        private var badList: List<String> = emptyList()
+
+        fun markPlaying(itemId: String?, sourceId: String?) {
+            playingItem = itemId
+            playingSource = sourceId
+        }
+
+        /** 崩过的片源，按条目查。选源时跳过它们，重启才有意义。 */
+        fun badSources(itemId: String): Set<String> {
+            if (itemId.isEmpty()) return emptySet()
+            val prefix = "$itemId|"
+            return badList.asSequence()
+                .filter { it.startsWith(prefix) }
+                .map { it.substring(prefix.length) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+
+        /** 启动时读一次。海报每次绑定都会问，不能每次都去碰磁盘。 */
+        private fun loadBadSources() {
+            badList = instance.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+                .getString(BAD_SOURCES, null)
+                ?.split('\n')
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+        }
+
+        private fun rememberBadSource(itemId: String, sourceId: String) {
+            if (itemId.isEmpty() || sourceId.isEmpty()) return
+            val key = "$itemId|$sourceId"
+            if (key in badList) return
+            val entries = (listOf(key) + badList).take(BAD_MAX)
+            badList = entries
+            instance.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE).edit()
+                .putString(BAD_SOURCES, entries.joinToString("\n"))
+                .commit()
+        }
+
+        private fun rememberCrashedSource() {
+            val item = playingItem ?: return
+            val src = playingSource ?: return
+            rememberBadSource(item, src)
+        }
     }
 
     override fun onCreate() {
@@ -128,6 +191,7 @@ class App : Application(), ImageLoaderFactory {
         displayDensity = resources.displayMetrics.density
         session = Session(this)
         repo = Repo(session)
+        loadBadSources()
         installCrashGuard()
     }
 
@@ -147,6 +211,7 @@ class App : Application(), ImageLoaderFactory {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
                 dumpCrash(error)
+                rememberCrashedSource()
                 if (allowRestart()) scheduleRestart()
             } catch (_: Throwable) {
             }
@@ -155,19 +220,21 @@ class App : Application(), ImageLoaderFactory {
     }
 
     private fun allowRestart(): Boolean {
-        val sp = getSharedPreferences("remby_crash", MODE_PRIVATE)
+        val sp = getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val last = sp.getLong(CRASH_TS, 0L)
-        var count = sp.getInt(CRASH_COUNT, 0)
-        count = if (now - last > 120_000L) 1 else count + 1
-        sp.edit().putLong(CRASH_TS, now).putInt(CRASH_COUNT, count).apply()
-        return count <= 3
+        val count = if (now - last > CRASH_WINDOW_MS) 1 else sp.getInt(CRASH_COUNT, 0) + 1
+        // commit 而不是 apply：默认处理器紧接着就杀进程，异步落盘会丢，
+        // 计数器永远停在 1，这道闸就形同虚设。
+        sp.edit().putLong(CRASH_TS, now).putInt(CRASH_COUNT, count).commit()
+        return count <= 1
     }
 
     private fun scheduleRestart() {
         val intent = Intent(this, HomeActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             putExtra(HomeActivity.EXTRA_CRASH_RESTART, true)
+            putExtra(HomeActivity.EXTRA_CRASH_PLAYBACK, playingItem != null)
         }
         val flags = if (Build.VERSION.SDK_INT >= 23) {
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -176,7 +243,15 @@ class App : Application(), ImageLoaderFactory {
         }
         val pi = PendingIntent.getActivity(this, 1001, intent, flags)
         val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        am.set(AlarmManager.RTC, System.currentTimeMillis() + 700L, pi)
+        // set() 从 API 19 起就是非精确闹钟，什么时候响完全由系统定。
+        // setWindow 至少把推迟的幅度框住，也不用申请精确闹钟权限。
+        // 用 ELAPSED_REALTIME 而不是 RTC：开机对时跳一下，RTC 的 700ms 可能变成几分钟。
+        am.setWindow(
+            AlarmManager.ELAPSED_REALTIME,
+            SystemClock.elapsedRealtime() + RESTART_DELAY_MS,
+            RESTART_WINDOW_MS,
+            pi,
+        )
     }
 
     private fun dumpCrash(error: Throwable) {

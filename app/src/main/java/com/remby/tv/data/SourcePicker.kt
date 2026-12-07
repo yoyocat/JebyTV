@@ -78,10 +78,13 @@ object SourcePicker {
         runtimeTicks: Long,
         linkMbps: Double? = null,
         policy: SourcePolicy = SourcePolicy.BALANCED,
+        exclude: Set<String> = emptySet(),
     ): MediaSource? {
         if (sources.isNullOrEmpty()) return null
-        val usable = sources.filter { !it.directStreamUrl.isNullOrEmpty() || it.supportsDirectPlay }
-        val pool = if (usable.isNotEmpty()) usable else sources
+        val remaining = if (exclude.isEmpty()) sources else sources.filterNot { it.id in exclude }
+        val base = if (remaining.isNotEmpty()) remaining else sources
+        val usable = base.filter { !it.directStreamUrl.isNullOrEmpty() || it.supportsDirectPlay }
+        val pool = if (usable.isNotEmpty()) usable else base
         return pool.maxByOrNull { score(it, runtimeTicks, linkMbps, policy) }
     }
 

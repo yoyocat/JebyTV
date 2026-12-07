@@ -605,7 +605,19 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 ## 8. 其它约定
 
-**崩溃兜底。** S905 上硬解在某些片源上会在 native 层崩，栈是 `MediaCodec.native_flush` 之类，Java 层 try/catch 抓不到。`App` 里的 `Thread.setDefaultUncaughtExceptionHandler` 崩了 0.7 秒后自动回首页。2 分钟内崩 3 次就不再重启，否则会变成无限重启。
+**崩溃兜底。** S905 上硬解在某些片源上会在 native 层崩，栈是 `MediaCodec.native_flush` 之类，Java 层 try/catch 抓不到。`App` 里的 `Thread.setDefaultUncaughtExceptionHandler` 把栈写进 `files/crash.log`，然后 0.7~2.2 秒后回到首页。
+
+**重启不是修复。** 崩了说明代码有问题，重启一次不会让它变对。它买到的只有一件事：用户不会停在 launcher 上拿遥控器去找应用图标。对这台机器的主要用户，那是个死胡同。
+
+**但重启要有效，必须换掉出事时的状态。** 解码器崩是片源级的，同一部片子同一个片源，重进一次还崩在同一个地方，那就成了「崩三次然后应用彻底死掉」，比崩一次更糟。所以 `PlayerActivity.startSource()` 把 `itemId` 和片源 id 写进 `App.playingItem` / `App.playingSource`（进程内静态，崩溃处理器在进程死之前读得到），处理器把它们记进 `bad_sources`；`SourcePicker.pick()` 的 `exclude` 参数在详情页和播放器两处选源时都跳过这些片源。只有一个片源时忽略黑名单，否则等于不播。详情页的手动选源列表不隐藏它们，只标一个「（上次崩溃）」。黑名单没有过期时间：记错的代价是那部片子默认换一个片源，用户在手动列表里还能选回来。
+
+**只重启一次。** 第一次重启是赌这次崩是偶发的（OOM、竞态、一条坏响应）。2 分钟内再崩一次就说明赌输了，第三次尝试不会带来新信息，只是让用户多看两次闪屏。
+
+**计数器必须 `commit()`，不能 `apply()`。** 处理器返回后默认处理器立刻杀进程，异步落盘会被一起带走，计数器永远停在 1，这道闸就形同虚设。
+
+**闹钟用 `setWindow()` 而不是 `set()`。** 从 API 19 起 `set()` 是非精确闹钟，推迟多久由系统说了算；`setWindow` 至少把幅度框在 700ms~2.2s，也不用申请精确闹钟权限。
+
+**它盖不住的：** native 层的 SIGSEGV 根本不走 `UncaughtExceptionHandler`，进程直接没，既不会写 crash.log 也不会重启。那要靠 tombstone，不在应用层能做的范围里。
 
 **`@Volatile`。** `Repo` 里的缓存都是"IO 线程写、主线程读"，少了它 JVM 没有可见性保证，主线程可能一直看到旧的 null，表现为"首页明明加载过却还是空白"。
 
