@@ -373,6 +373,8 @@ RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus
 - `onCreate` 里 `PageStore.resetTransient()`：旧 Job 已随旧 scope 取消，但 `loading` 停在半路，不清掉新的 `loadPages` 会以为"还在加载"直接返回 → 网格永远空。
 - 半页数据（`items < MIN_FILL` 且 `!done`）要接着 `loadGrid(reset=false)`，否则永远停在半页，不满一屏时连滚动翻页都不触发。
 
+**详情页的条目也要留一份。** 屏保或切后台时，系统会把停掉的 Activity 回收：实测屏保盖住 90 秒后详情页 `state=DESTROYED`、`app=null`，进程却还活着。回来时系统重建页面，`onCreate` 又 `loadItem` 一次，用户看到的就是"刷新了一次"。`Repo.itemCache` 留最近 8 条，重建时先拿缓存渲染，再静默刷新一次。播放结束调 `invalidateItem`，否则下次进详情页会先闪一下旧的播放位置。
+
 ### 3.2 滚动锚点
 
 存"第一个可见条目 + 它相对 `paddingTop` 的偏移"，**不存绝对像素** —— 卡片尺寸跟着 `displayProfile().scale` 变，换台电视就对不上了。

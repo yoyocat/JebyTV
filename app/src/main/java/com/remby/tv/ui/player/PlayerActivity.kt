@@ -939,6 +939,7 @@ class PlayerActivity : Activity() {
         }
         App.repo.applyLocalProgress(itemId, pos.msToTicks())
         App.repo.rememberPosition(itemId, pos.msToTicks())
+        App.repo.invalidateItem(itemId)
 
         val src = currentSource() ?: return
         App.bgScope.launch {

@@ -116,7 +116,7 @@ class DetailActivity : Activity() {
             tvStatus.show()
             return
         }
-        bind(fromIntent)
+        bind(App.repo.cachedItem(fromIntent.id) ?: fromIntent)
         btnPlay.requestFocus()
         refresh(fromIntent.id)
     }

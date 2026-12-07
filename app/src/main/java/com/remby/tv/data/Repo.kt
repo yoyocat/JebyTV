@@ -17,6 +17,7 @@ class Repo(private val session: Session) {
     private companion object {
         const val TAG = "JebyTV"
         const val LOCAL_TRUST_MS = 30_000L
+        const val ITEM_CACHE_MAX = 8
     }
 
     @Volatile
@@ -159,9 +160,20 @@ class Repo(private val session: Session) {
         return if (SystemClock.elapsedRealtime() - at <= LOCAL_TRUST_MS) ticks else null
     }
 
+    private val itemCache = ConcurrentHashMap<String, BaseItem>()
+
+    fun cachedItem(itemId: String): BaseItem? = itemCache[itemId]
+
+    fun invalidateItem(itemId: String) {
+        itemCache.remove(itemId)
+    }
+
     suspend fun loadItem(itemId: String): BaseItem {
         val uid = session.userId ?: throw IllegalStateException("未登录")
-        return server.item(uid, itemId)
+        val item = server.item(uid, itemId)
+        if (itemCache.size >= ITEM_CACHE_MAX) itemCache.clear()
+        itemCache[itemId] = item
+        return item
     }
 
     @Volatile
