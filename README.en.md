@@ -20,19 +20,12 @@ Picking a title, a source, an audio track, a decoder: all of it happens inside t
   <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
 </p>
 
----
-
-## Why it works on old TVs too
-
-Nothing beyond what is needed. No flashy interface effects; the focus is playback and nothing else.
-
-| Constraint | Measured | What the client does |
-|---|---|---|
-| Server transcoding | `SupportsTranscoding: false` | Direct-plays the original file and prefers sources that can play as-is |
-| Library codecs | ~46% E-AC3, 21% DTS, 25% 10-bit HEVC | Hardware decoding first, FFmpeg software decoding on failure, then the next source |
-| Device identity | Emby / Jellyfin can enforce a device whitelist; unauthorized calls return 403 | DeviceId is a visible, editable setting |
-| Runtime | ~128 MB heap ceiling | Native View + RecyclerView, no Compose / Leanback; images and lists both keep memory in check |
-| Remote | D-pad only, no mouse or keyboard | Focus paths everywhere; advanced options hidden by default, QR input instead of typing |
+<p align="center">
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest">
+    <img src="https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="36">
+  </a>
+</p>
+<p align="center"><sub>32-bit TVs (including the Xiaomi TV 4A) take <code>armeabi-v7a</code>; 64-bit TVs take <code>arm64-v8a</code></sub></p>
 
 ---
 

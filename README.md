@@ -20,19 +20,12 @@
   <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
 </p>
 
----
-
-## 为什么老电视也能用
-
-如无必要，勿增实体。不搞花里胡哨的界面特效，专注于纯粹的播放体验。
-
-| 约束 | 实测结果 | 客户端怎么做 |
-|---|---|---|
-| 服务器转码 | `SupportsTranscoding: false` | 只直连原始文件，选源时优先挑能直放的 |
-| 片库编码 | 约 46% E-AC3、21% DTS、25% 10bit HEVC | 硬解优先，失败切 FFmpeg 软解，再失败换下一个片源 |
-| 设备身份 | Emby / Jellyfin 可启用设备白名单，未授权返回 403 | DeviceId 是可见、可改的设置项 |
-| 运行环境 | heap 上限约 128MB | 原生 View + RecyclerView，不用 Compose / Leanback，图片与列表都控内存 |
-| 遥控器 | 只有 D-pad，没有鼠标和键盘 | 全路径焦点；高级选项默认隐藏，扫码代替打字 |
+<p align="center">
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest">
+    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="36">
+  </a>
+</p>
+<p align="center"><sub>32 位电视（含小米电视 4A）装 <code>armeabi-v7a</code>，64 位装 <code>arm64-v8a</code></sub></p>
 
 ---
 
