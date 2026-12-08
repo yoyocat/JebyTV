@@ -100,7 +100,13 @@
 budget = min(totalMem / 8, largeHeap / 3)
 ```
 
-第二项是这轮新加的。原来只用 `totalMem/8` 再 `coerceIn(64, 256)`，那个写法**只会放大、不会收缩**：这台电视算出来 203MB，而 LITE 档设计上只有 128MB，公式把上限抬高了。堆那一项还藏着一个坑 —— `ActivityManager.getMemoryClass()` 永远只报默认档（这台 128MB），开了 `largeHeap` 之后真正的上限是 `getLargeMemoryClass()`（512MB），必须读后者，否则预算会低估一半以上。`totalMemMb` 和 `largeMemoryClassMb` 都在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；都取不到才退回档位默认值。
+第二项是这轮新加的。原来只用 `totalMem/8` 再 `coerceIn(64, 256)`，那个写法**只会放大、不会收缩**：这台电视算出来 203MB，而 LITE 档设计上只有 128MB，公式把上限抬高了。
+
+堆那一项有两个坑。一是 `getMemoryClass()` 永远只报默认档（这台 128MB），开了 `largeHeap` 之后真正的上限是 `getLargeMemoryClass()`（512MB）。二是 `getLargeMemoryClass()` 返回的是平台的 `dalvik.vm.heapsize`，**跟本进程有没有被授予无关** —— manifest 里没写 `largeHeap` 的进程照样读得到 512，实际却只有 128，拿它算预算会当场 OOM。所以要先看 `ApplicationInfo.FLAG_LARGE_HEAP` 确认授权，再决定取哪个值，这就是 `DeviceCapabilities.heapLimitMb`；`bufferBudgetBytes()` 收的也是这个已判定的值，不是原始的 large class。
+
+下限同时从 64MB 降到 32MB：否则 128MB 堆的设备会被 42.7MB 抬到 64MB，占掉一半堆，堆那一项等于白算。
+
+`totalMemMb` 和 `heapLimitMb` 都在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；都取不到才退回档位默认值。
 
 这台电视的取值：`min(1628/8, 512/3)` = **170MB**。
 

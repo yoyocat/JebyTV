@@ -81,7 +81,17 @@ class RuntimeProfileTest {
     fun `buffer budget stays inside the absolute bounds`() {
         val profile = RuntimeProfile.LITE
         assertEquals(256L * 1024 * 1024, profile.bufferBudgetBytes(16384, 1024).toLong())
-        assertEquals(64L * 1024 * 1024, profile.bufferBudgetBytes(256, 128).toLong())
+        assertEquals(32L * 1024 * 1024, profile.bufferBudgetBytes(256, 128).toLong())
+    }
+
+    @Test
+    fun `heap limit follows the largeHeap grant`() {
+        val granted = DeviceCapabilities(23, false, 128, 1628, 512, largeHeapEnabled = true)
+        assertEquals(512, granted.heapLimitMb)
+
+        val denied = DeviceCapabilities(23, false, 128, 1628, 512, largeHeapEnabled = false)
+        assertEquals(128, denied.heapLimitMb)
+        assertEquals(42, RuntimeProfile.LITE.bufferBudgetBytes(1628, denied.heapLimitMb) / 1024 / 1024)
     }
 
     @Test

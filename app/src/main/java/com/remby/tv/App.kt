@@ -185,7 +185,7 @@ class App : Application(), ImageLoaderFactory {
         runtimeProfile = RuntimeProfile.decide(capabilities)
         bufferBudgetBytes = runtimeProfile.bufferBudgetBytes(
             capabilities.totalMemMb,
-            capabilities.largeMemoryClassMb,
+            capabilities.heapLimitMb,
         )
         displayDensity = resources.displayMetrics.density
         session = Session(this)

@@ -2,6 +2,7 @@ package com.remby.tv.capability
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.media.MediaCodecList
 import android.os.Build
 import android.util.Log
@@ -13,8 +14,16 @@ class DeviceCapabilities(
     val memoryClassMb: Int,
     val totalMemMb: Int = 0,
     val largeMemoryClassMb: Int = 0,
+    val largeHeapEnabled: Boolean = false,
     private val codecsProvider: () -> Set<String> = { emptySet() },
 ) {
+    val heapLimitMb: Int
+        get() = if (largeHeapEnabled && largeMemoryClassMb > memoryClassMb) {
+            largeMemoryClassMb
+        } else {
+            memoryClassMb
+        }
+
     val codecs: Set<String> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         runCatching { codecsProvider() }.getOrDefault(emptySet())
     }
@@ -39,6 +48,9 @@ class DeviceCapabilities(
             }.getOrNull()
             val memory = runCatching { am?.memoryClass ?: 96 }.getOrDefault(96)
             val largeMemory = runCatching { am?.largeMemoryClass ?: 0 }.getOrDefault(0)
+            val largeHeap = runCatching {
+                context.applicationInfo.flags and ApplicationInfo.FLAG_LARGE_HEAP != 0
+            }.getOrDefault(false)
             val totalMem = runCatching {
                 val info = ActivityManager.MemoryInfo()
                 am?.getMemoryInfo(info)
@@ -51,11 +63,13 @@ class DeviceCapabilities(
                 memoryClassMb = memory,
                 totalMemMb = totalMem,
                 largeMemoryClassMb = largeMemory,
+                largeHeapEnabled = largeHeap,
                 codecsProvider = ::readCodecs,
             )
             Log.i(
                 TAG,
-                "device caps api=$api abi64=$is64Bit heap=$memory/$largeMemory totalRam=${totalMem}MB",
+                "device caps api=$api abi64=$is64Bit heap=$memory/$largeMemory " +
+                    "limit=${caps.heapLimitMb} totalRam=${totalMem}MB",
             )
             return caps
         }

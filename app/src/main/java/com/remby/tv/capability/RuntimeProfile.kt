@@ -25,14 +25,14 @@ enum class RuntimeProfile {
     val defaultBufferBudgetBytes: Int
         get() = if (this == LITE) 128 * 1024 * 1024 else 256 * 1024 * 1024
 
-    fun bufferBudgetBytes(totalMemMb: Int, largeMemoryClassMb: Int): Int {
+    fun bufferBudgetBytes(totalMemMb: Int, heapLimitMb: Int): Int {
         val byTotal = if (totalMemMb > 0) {
             totalMemMb.toLong() * 1024L * 1024L / BUDGET_SHARE
         } else {
             0L
         }
-        val byHeap = if (largeMemoryClassMb > 0) {
-            largeMemoryClassMb.toLong() * 1024L * 1024L / HEAP_SHARE
+        val byHeap = if (heapLimitMb > 0) {
+            heapLimitMb.toLong() * 1024L * 1024L / HEAP_SHARE
         } else {
             0L
         }
@@ -52,7 +52,7 @@ enum class RuntimeProfile {
     companion object {
         private const val BUDGET_SHARE = 8
         private const val HEAP_SHARE = 3
-        private const val MIN_BUDGET_BYTES = 64 * 1024 * 1024
+        private const val MIN_BUDGET_BYTES = 32 * 1024 * 1024
         private const val MAX_BUDGET_BYTES = 256 * 1024 * 1024
 
         fun decide(caps: DeviceCapabilities): RuntimeProfile = when {
