@@ -32,14 +32,6 @@ class EpisodeAdapter(
         notifyDataSetChanged()
     }
 
-    fun setCurrent(id: String?) {
-        if (id == currentId) return
-        val old = currentId
-        currentId = id
-        indexOfId(old).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-        indexOfId(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
-    }
-
     fun indexOfId(id: String?): Int {
         if (id.isNullOrEmpty()) return -1
         return data.indexOfFirst { it.id == id }
@@ -86,8 +78,6 @@ class EpisodeAdapter(
                 itemView.context.getColor(if (current) R.color.accent else R.color.text_secondary),
             )
             tvName.text = item.name.takeIf { it.isNotBlank() } ?: numberLabel(item)
-
-            itemView.isActivated = current
 
             val pos = item.userData?.playbackPositionTicks ?: 0L
             val total = item.runTimeTicks ?: 0L

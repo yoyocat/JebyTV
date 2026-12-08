@@ -101,6 +101,8 @@ class DetailActivity : Activity() {
 
     private var playedSinceResume = false
 
+    private var lastPlayedId: String = ""
+
     private val probedSourceIds = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -153,7 +155,13 @@ class DetailActivity : Activity() {
         super.onResume()
         if (!playedSinceResume) return
         playedSinceResume = false
-        item?.let { refreshPlayButtons(it) }
+        val played = lastPlayedId
+        val it = item ?: return
+        if (played.isNotEmpty() && played != it.id) {
+            refresh(played)
+            return
+        }
+        refreshPlayButtons(it)
     }
 
     override fun onDestroy() {
@@ -195,6 +203,16 @@ class DetailActivity : Activity() {
     }
 
     private fun bind(it: BaseItem) {
+        if (item?.id != it.id) {
+            sources = emptyList()
+            sourceIdx = 0
+            audioOrdinal = -1
+            subOrdinal = -1
+            userPickedSource = false
+            userPickedAudio = false
+            userPickedSub = false
+            probedSourceIds.clear()
+        }
         item = it
 
         val poster = App.repo.server.posterUrl(it, App.detailPosterHeightPx)
@@ -567,6 +585,7 @@ class DetailActivity : Activity() {
             totalTicks = total,
         )
         playedSinceResume = true
+        lastPlayedId = ep.id
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
@@ -590,6 +609,7 @@ class DetailActivity : Activity() {
         }
 
         playedSinceResume = true
+        lastPlayedId = it.id
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
