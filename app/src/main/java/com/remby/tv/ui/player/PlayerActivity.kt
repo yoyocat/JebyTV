@@ -53,6 +53,7 @@ import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
+import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.util.episodeTitle
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
@@ -80,6 +81,8 @@ class PlayerActivity : Activity() {
         private const val E_AUDIO = "audio_ordinal"
         private const val E_SUB = "subtitle_ordinal"
         private const val E_SERIES = "series_id"
+        private const val E_SERIES_TITLE = "series_title"
+        private const val E_META = "meta"
 
         const val TRACK_AUTO = -1
 
@@ -135,6 +138,8 @@ class PlayerActivity : Activity() {
             audioOrdinal: Int = TRACK_AUTO,
             subtitleOrdinal: Int = TRACK_AUTO,
             seriesId: String? = null,
+            seriesTitle: String? = null,
+            meta: String? = null,
         ): Intent =
             Intent(context, PlayerActivity::class.java).apply {
                 putExtra(E_ID, itemId)
@@ -144,6 +149,8 @@ class PlayerActivity : Activity() {
                 putExtra(E_AUDIO, audioOrdinal)
                 putExtra(E_SUB, subtitleOrdinal)
                 putExtra(E_SERIES, seriesId)
+                putExtra(E_SERIES_TITLE, seriesTitle)
+                putExtra(E_META, meta)
             }
     }
 
@@ -151,8 +158,11 @@ class PlayerActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
 
     private lateinit var playerView: PlayerView
+    private lateinit var header: View
+    private lateinit var tvHeaderTitle: TextView
+    private lateinit var tvHeaderSub: TextView
+    private lateinit var btnRestart: TextView
     private lateinit var controls: View
-    private lateinit var tvTitle: TextView
     private lateinit var tvTrackInfo: TextView
     private lateinit var tvPosition: TextView
     private lateinit var tvDuration: TextView
@@ -185,6 +195,8 @@ class PlayerActivity : Activity() {
     private var wantSourceId: String? = null
 
     private var seriesId: String = ""
+    private var seriesTitle: String = ""
+    private var meta: String = ""
 
     private var wantAudio: Int = TRACK_AUTO
     private var wantSub: Int = TRACK_AUTO
@@ -241,8 +253,11 @@ class PlayerActivity : Activity() {
         setContentView(R.layout.activity_player)
 
         playerView = findViewById(R.id.playerView)
+        header = findViewById(R.id.header)
+        tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
+        tvHeaderSub = findViewById(R.id.tvHeaderSub)
+        btnRestart = findViewById(R.id.btnRestart)
         controls = findViewById(R.id.controls)
-        tvTitle = findViewById(R.id.tvTitle)
         tvTrackInfo = findViewById(R.id.tvTrackInfo)
         tvPosition = findViewById(R.id.tvPosition)
         tvDuration = findViewById(R.id.tvDuration)
@@ -271,7 +286,7 @@ class PlayerActivity : Activity() {
             return
         }
 
-        tvTitle.text = title
+        bindHeader()
         tvDuration.text = "00:00"
 
         episodeAdapter = EpisodeAdapter(
@@ -292,6 +307,9 @@ class PlayerActivity : Activity() {
             }
         }
 
+        btnRestart.tvFocusScale(1.04f) { if (it) resetAutoHide() }
+        btnRestart.setOnClickListener { restartFromStart() }
+
         prepare()
         loadEpisodes()
     }
@@ -311,7 +329,7 @@ class PlayerActivity : Activity() {
         softLevel = 0
         scrubActive = false
         trackInfoApplied = false
-        tvTitle.text = title
+        bindHeader()
         tvError.hide()
         hideLoading()
         prepare()
@@ -327,6 +345,20 @@ class PlayerActivity : Activity() {
         wantAudio = intent?.getIntExtra(E_AUDIO, TRACK_AUTO) ?: TRACK_AUTO
         wantSub = intent?.getIntExtra(E_SUB, TRACK_AUTO) ?: TRACK_AUTO
         seriesId = intent?.getStringExtra(E_SERIES).orEmpty()
+        seriesTitle = intent?.getStringExtra(E_SERIES_TITLE).orEmpty()
+        meta = intent?.getStringExtra(E_META).orEmpty()
+    }
+
+    private fun bindHeader() {
+        val isSeries = seriesTitle.isNotEmpty()
+        tvHeaderTitle.text = if (isSeries) seriesTitle else title
+        val sub = if (isSeries) title else meta
+        if (sub.isEmpty()) {
+            tvHeaderSub.hide()
+        } else {
+            tvHeaderSub.text = sub
+            tvHeaderSub.show()
+        }
     }
 
     override fun onPause() {
@@ -999,7 +1031,16 @@ class PlayerActivity : Activity() {
             totalTicks = ep.runTimeTicks ?: 0L,
         )
         App.repo.setDetailEpisode(ep.seriesId ?: ep.id, ep.id)
-        startActivity(intentFor(this, ep.id, episodeTitle(ep), pos, seriesId = ep.seriesId))
+        startActivity(
+            intentFor(
+                this,
+                ep.id,
+                episodeTitle(ep),
+                pos,
+                seriesId = ep.seriesId,
+                seriesTitle = ep.seriesName,
+            )
+        )
     }
 
     private fun reportStart() {
@@ -1094,7 +1135,7 @@ class PlayerActivity : Activity() {
 
     private val autoHide = Runnable {
         if (!controlsVisible) return@Runnable
-        if (rvEpisodes.hasFocus()) {
+        if (rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
             resetAutoHide()
             return@Runnable
         }
@@ -1104,6 +1145,7 @@ class PlayerActivity : Activity() {
 
     private fun showControls() {
         controlsVisible = true
+        header.show()
         controls.show()
         resetAutoHide()
         ui.removeCallbacks(uiTicker)
@@ -1118,7 +1160,20 @@ class PlayerActivity : Activity() {
         scrubMoved = false
         tvScrubHint.hide()
         tvPosition.setTextColor(getColor(R.color.text_primary))
+        header.hide()
         controls.hide()
+    }
+
+    private fun restartFromStart() {
+        val p = player ?: return
+        p.seekTo(0L)
+        p.play()
+        lastSeekTargetMs = 0L
+        lastSeekIssuedAt = SystemClock.uptimeMillis()
+        seekPending = true
+        scheduleSeekReport()
+        hideControls()
+        showHint("从头播放")
     }
 
     private fun resetAutoHide() {
@@ -1413,6 +1468,10 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             -> {
                 if (!down) return true
+                if (btnRestart.hasFocus()) {
+                    btnRestart.performClick()
+                    return true
+                }
                 if (rvEpisodes.hasFocus()) {
                     rvEpisodes.findFocus()?.performClick()
                     return true
@@ -1436,12 +1495,14 @@ class PlayerActivity : Activity() {
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
+                if (btnRestart.hasFocus()) return true
                 if (down) onHorizontal(-1, event.repeatCount) else endHorizontal(-1)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
+                if (btnRestart.hasFocus()) return true
                 if (down) onHorizontal(1, event.repeatCount) else endHorizontal(1)
                 return true
             }
@@ -1452,7 +1513,11 @@ class PlayerActivity : Activity() {
                     showControls()
                     return true
                 }
-                if ((player?.duration ?: 0L) > 0L) seekBar.requestFocus()
+                when {
+                    rvEpisodes.hasFocus() -> seekBar.requestFocus()
+                    btnRestart.hasFocus() -> Unit
+                    else -> btnRestart.requestFocus()
+                }
                 resetAutoHide()
                 return true
             }
@@ -1461,6 +1526,11 @@ class PlayerActivity : Activity() {
                 if (!down) return true
                 if (!controlsVisible) {
                     showControls()
+                    return true
+                }
+                if (btnRestart.hasFocus()) {
+                    seekBar.requestFocus()
+                    resetAutoHide()
                     return true
                 }
                 if (!focusEpisodes()) seekBar.requestFocus()

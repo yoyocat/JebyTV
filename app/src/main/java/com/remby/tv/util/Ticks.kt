@@ -23,6 +23,19 @@ fun formatDuration(ms: Long): String {
 fun playButtonText(positionMs: Long): String =
     if (positionMs > 30_000L) "继续播放 ${formatDuration(positionMs)}" else "开始播放"
 
+fun runtimeLabel(ms: Long): String {
+    if (ms <= 0L) return ""
+    val totalMin = ms / 60_000L
+    if (totalMin <= 0L) return ""
+    val h = totalMin / 60L
+    val m = totalMin % 60L
+    return when {
+        h > 0L && m > 0L -> "${h}小时${m}分"
+        h > 0L -> "${h}小时"
+        else -> "${m}分"
+    }
+}
+
 fun resumePositionMs(serverTicks: Long, localTicks: Long?, totalTicks: Long): Long {
     val best = (localTicks ?: serverTicks).ticksToMs()
     val total = totalTicks.ticksToMs()
