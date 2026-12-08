@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -132,6 +133,7 @@ class Media3Engine(
                         )
                         .build()
                 )
+                .setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 .setHandleAudioBecomingNoisy(true)
                 .build()
                 .also { it.addAnalyticsListener(loggingListener()) }
