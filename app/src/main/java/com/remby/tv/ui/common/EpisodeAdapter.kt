@@ -9,7 +9,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.UserData
-import com.remby.tv.util.episodeNameSuffix
 import com.remby.tv.util.episodeNumberLabel
 
 class EpisodeAdapter(
@@ -78,16 +77,14 @@ class EpisodeAdapter(
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
         private val tvNumber: TextView = view.findViewById(R.id.tvEpNumber)
-        private val tvName: TextView = view.findViewById(R.id.tvEpName)
         private val pbWatch: ProgressBar = view.findViewById(R.id.pbWatch)
         private val scale = view.context.displayProfile().scale
 
         private var onFocusHolder: () -> Unit = {}
 
         init {
-            view.setCardSize(240, 96, scale)
-            tvNumber.setScaledTextSize(14f, scale)
-            tvName.setScaledTextSize(17f, scale)
+            view.setCardSize(176, 64, scale)
+            tvNumber.setScaledTextSize(18f, scale)
             view.tvFocusScale(1.05f) { hasFocus -> if (hasFocus) onFocusHolder() }
         }
 
@@ -101,11 +98,8 @@ class EpisodeAdapter(
 
             tvNumber.text = episodeNumberLabel(item).ifEmpty { "第 ? 集" }
             tvNumber.setTextColor(
-                itemView.context.getColor(if (current) R.color.accent else R.color.text_secondary),
+                itemView.context.getColor(if (current) R.color.accent else R.color.text_primary),
             )
-            val suffix = episodeNameSuffix(item)
-            tvName.text = suffix
-            if (suffix.isEmpty()) tvName.hide() else tvName.show()
             val pos = item.userData?.playbackPositionTicks ?: 0L
             val total = item.runTimeTicks ?: 0L
             val pct = item.userData?.playedPercentage ?: 0.0

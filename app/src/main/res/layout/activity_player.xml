@@ -182,7 +182,7 @@
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvEpisodes"
             android:layout_width="match_parent"
-            android:layout_height="108dp"
+            android:layout_height="76dp"
             android:layout_marginTop="10dp"
             android:clipChildren="false"
             android:clipToPadding="false"

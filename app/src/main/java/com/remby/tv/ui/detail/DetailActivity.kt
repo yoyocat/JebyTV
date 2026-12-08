@@ -43,6 +43,7 @@ import com.remby.tv.util.episodeTitle
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.playButtonText
 import com.remby.tv.util.resumePositionMs
+import com.remby.tv.util.runtimeLabel
 import com.remby.tv.util.ticksToMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +132,7 @@ class DetailActivity : Activity() {
 
         val scale = displayProfile().scale
         ivPoster.setCardSize(270, 405, scale)
-        tvTitle.setScaledTextSize(38f, scale)
+        tvTitle.setScaledTextSize(30f, scale)
 
         episodeAdapter = EpisodeAdapter(onClick = { ep -> onEpisodePicked(ep) })
         rvEpisodes.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -644,6 +645,7 @@ class DetailActivity : Activity() {
                 title = episodeTitle(ep),
                 startMs = pos,
                 seriesId = ep.seriesId,
+                seriesTitle = ep.seriesName,
             )
         )
     }
@@ -720,7 +722,18 @@ class DetailActivity : Activity() {
                     else -> subOrdinal
                 },
                 seriesId = it.seriesId,
+                seriesTitle = it.seriesName,
+                meta = metaLine(it),
             )
         )
+    }
+
+    private fun metaLine(item: BaseItem): String {
+        val parts = mutableListOf<String>()
+        item.productionYear?.takeIf { it > 0 }?.let { parts.add(it.toString()) }
+        runtimeLabel(item.runTimeTicks?.ticksToMs() ?: 0L)
+            .takeIf { it.isNotEmpty() }
+            ?.let { parts.add(it) }
+        return parts.joinToString(" · ")
     }
 }
