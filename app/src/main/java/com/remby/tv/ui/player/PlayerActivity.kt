@@ -449,7 +449,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
-        val buffer = BufferPlan.durations(
+        val buffer = BufferPlan.plan(
             src.bitrate,
             App.runtimeProfile,
             App.bufferBudgetBytes,
@@ -461,8 +461,9 @@ class PlayerActivity : Activity() {
             audioNeedsFfmpeg = SourcePicker.audioNeedsFfmpeg(
                 SourcePicker.preferredAudioStream(src, App.audioLang)?.codec,
             ),
-            bufferMinMs = buffer.first,
-            bufferMaxMs = buffer.second,
+            bufferMinMs = buffer.minMs,
+            bufferMaxMs = buffer.maxMs,
+            backBufferMs = buffer.backMs,
             token = App.session.token,
         )
         val newEngine = Media3Engine(this, config)

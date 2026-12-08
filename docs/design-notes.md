@@ -14,7 +14,7 @@
 |---|---|
 | 设备 | 小米电视 4A，Amlogic S905，Android 6.0.1 |
 | ABI | 32 位（`armeabi-v7a`），64 位包只给新设备 |
-| 堆 | 128MB（应用开了 `largeHeap`，但系统总内存只有 1.67GB） |
+| 堆 | 默认档 128MB，开了 `largeHeap` 之后上限 512MB（整机 1.67GB） |
 | 面板 | 1080p |
 | 网络 | 服务端在海外（Cloudflare），RTT 实测 205ms |
 | 用户 | 家里老人。**不做任何选择，按一个键就能看** |
@@ -75,7 +75,7 @@
 
 `rebufferSeen` = 已经出画之后又退回 `STATE_BUFFERING`。这是唯一可信的"跟不上"证据 —— 是已发生的事实，不是估计。
 
-下次 `buildEngine` 加 10s/15s，上限 30s/60s。**只加不减**：卡过一次就说明这台机器在这个片源上需要更大余量，退回小缓冲只会重复卡。
+下次 `buildEngine` 把起播门槛加 10s（上限 45s），前向深度不用动 —— 上限已经是 120s，够不到。**只加不减**：卡过一次就说明这台机器在这个片源上需要更大余量，退回小缓冲只会重复卡。
 
 **跳转引起的 BUFFERING 不算卡过。** 每次 `seekTo` 都会让播放器短暂进入 `STATE_BUFFERING`，哪怕目标位置已经在缓冲区里、画面照常播。所以跳转后的 1.2 秒内既不弹「正在缓冲」，也不置 `rebufferSeen` —— 否则按几下左右键就把缓冲预算加上去了，而链路根本没变慢。面板的等待时间取 `max(400ms, 跳转剩余窗口)`：刚按完键至少等 400ms，真的跳过去还要更久才会出现。
 
@@ -90,26 +90,39 @@
 | 25 Mbps | 89.4 MB |
 | 40 Mbps | 143.1 MB |
 
-Media3 的 `DefaultAllocator` 走 `ByteBuffer.allocateDirect`，是 direct 内存，**不占那 128MB 的 Java 堆**，但算进进程 RSS，低内存时照样被 LMK 干掉。所以约束该是"设备能匀出多少内存"，而不是"堆还剩多少"。
+**这段缓冲落在 Java 堆，不在 native。** 早先这里写的是"`DefaultAllocator` 走 `ByteBuffer.allocateDirect`，是 direct 内存，不占 Java 堆"，那是错的：`Allocation` 里的字段就是 `byte[] data`，ART 把它当大对象放进 `.LOS`。小米电视 4A 上实测（4K HEVC / 4.69Mbps）：`Native Heap` 全程恒定 8.5MB 纹丝不动，`.LOS` 稳定在 47.5MB，`dumpsys meminfo` 的 Java Heap 因此到 101MB。所以约束是"堆里还剩多少"，不是"设备能匀出多少"。
 
-`BufferPlan.durations()` 先算字节预算：`budgetMs = budgetBytes / (bitrate / 8)`，再用它夹时间上限，下限 10 秒。
+`BufferPlan.plan()` 一次算出三段：回看先拿预算的 1/8，前向拿剩下的，两者字节数之和恒不超过预算。旧实现是分开算的 —— 前向吃满整份预算，回看再额外按 1/4 拿，叠加起来能到预算的 1.25 倍。
 
-预算由 `RuntimeProfile.bufferBudgetBytes(totalMemMb)` 按物理内存的 1/8 推导，夹在 64~256MB。`totalMemMb` 来自 `ActivityManager.MemoryInfo.totalMem`，和档位一起在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；取不到就退回默认值。
+预算取两个物理量的较小值：
 
-**时间上限必须同时放宽**：只提预算不提秒数是白费。7 Mbps 的片在 30 秒处就被时间上限截住，只占 26MB，预算给到 200MB 也用不上。所以 LITE 从 30s 提到 60s、STANDARD 从 45s 提到 90s。ExoPlayer 自己的 `DefaultLoadControl` 默认就是 50 秒，30 秒比它还保守。
+```
+budget = min(totalMem / 8, largeHeap / 3)
+```
 
-这台电视（1628MB → 203MB 预算）的实测深度：
+第二项是这轮新加的。原来只用 `totalMem/8` 再 `coerceIn(64, 256)`，那个写法**只会放大、不会收缩**：这台电视算出来 203MB，而 LITE 档设计上只有 128MB，公式把上限抬高了。堆那一项还藏着一个坑 —— `ActivityManager.getMemoryClass()` 永远只报默认档（这台 128MB），开了 `largeHeap` 之后真正的上限是 `getLargeMemoryClass()`（512MB），必须读后者，否则预算会低估一半以上。`totalMemMb` 和 `largeMemoryClassMb` 都在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；都取不到才退回档位默认值。
 
-| 码率 | 30s 时代 | 现在 |
+这台电视的取值：`min(1628/8, 512/3)` = **170MB**。
+
+**时间上限必须同时放宽**：只提预算不提秒数是白费。7 Mbps 的片在 60 秒处就被时间上限截住，只占 51MB，预算剩下的那一半根本用不上。所以前向上限从 60s 提到 120s（LITE / STANDARD 统一，字节预算成为唯一约束）。ExoPlayer 自己的 `DefaultLoadControl` 默认就是 50 秒。
+
+实测深度（预算 170MB，回看 1/8）：
+
+| 码率 | 前向 | 回看 |
 |---|---|---|
-| 7.1 Mbps | 30s / 25MB | 60s / 51MB |
-| 25 Mbps | 10.7s / 33MB | 60s / 179MB |
-| 50 Mbps | 10s / 62MB | 34s / 203MB |
-| 120 Mbps | 10s / 150MB | 14.2s / 203MB |
+| 2.15 Mbps | 120s / 32MB | 79s / 21MB |
+| 4.69 Mbps | 120s / 70MB | 38s / 21MB |
+| 9.01 Mbps | 120s / 135MB | 19s / 21MB |
+| 40.7 Mbps | 29s / 149MB | 4.2s / 21MB |
+| 76.7 Mbps | 16s / 149MB | 3s / 29MB |
 
-"200MB 会不会太多"不是拍的，是量的：32 位进程 `VmSize` 1.58GB（用户态还有约 1.4GB 余量），`VmRSS` 只有 55MB，系统 `MemAvailable` 622MB、另有 512MB swap。播放时进程涨到 250MB 左右，仍处在最前面的优先级（前台播放 `oom_score_adj` 0），LMK 挑不到它。
+回看只给 1/8 是因为它用得少，而按秒给会失控：76.7Mbps 下 10 秒就是 96MB，比整个预算的一半还多。下限取 3s 而不是 10s 同理。
 
-只有码率超过约 162 Mbps 才会重新撞到 10 秒下限。撞到时占用已被预算压住，不会像以前那样随码率翻倍。
+前向下限仍是 10s，这一条不能松：`DefaultLoadControl` 的 `bufferForPlaybackAfterRebufferMs` 是 5000，`maxBufferMs` 低于它直接抛 `IllegalArgumentException`。极端码率下宁可超预算也不能崩。
+
+"170MB 会不会太多"是量的，不是拍的：播放那部 4K 时 live Java heap 101MB（`.LOS` 47.5MB + 移动空间 54MB），PSS 148MB，`VmRSS` 稳态 154MB、峰值 203MB；整场 8 分钟只有 2 次 GC，暂停 3.5ms；系统 `MemAvailable` 600~690MB，无 swap，无 LMK（`am_kill` 全是 `empty #7` 的空进程回收）。前台 `oom_score_adj` 是 0，LMK 挑不到它。
+
+只有码率超过约 100 Mbps 才会重新撞到 10 秒下限。
 
 码率取 `MediaSource.bitrate`（服务端给的整源码率）。取不到就退回纯时间上限。
 
@@ -263,7 +276,7 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 **没有心跳，这是刻意的。** 正常路径全都盖住了：`onStop` 报暂停，`onDestroy` 报停止，播完走 `finishPlayed` 也报。唯一漏的是进程被直接干掉 —— 崩溃、拔电源、强杀，这些都不走生命周期回调。
 
-一开始我拿"LMK 会杀播放中的进程"当理由留了个 2 分钟心跳，是错的。1.4.1 量过：播放时进程 RSS 250MB，但 `oom_score_adj` 是 0，前台播放排在最前面，LMK 挑不到它；而且播放器吃的是 `ByteBuffer.allocateDirect` 的 direct 内存，根本不占那 128MB 的 Java 堆。拿堆上限去推进程会不会被杀，是把两件事混成了一件。
+一开始我拿"LMK 会杀播放中的进程"当理由留了个 2 分钟心跳，是错的。1.4.1 量过：播放时进程 RSS 250MB，但 `oom_score_adj` 是 0，前台播放排在最前面，LMK 挑不到它。决定它会不会被杀的是前台优先级，不是堆占用 —— 拿堆上限去推进程会不会被杀，是把两件事混成了一件。
 
 所以剩下的风险只有"异常终止"，频率低、后果轻（回到首页时位置停在最后一次上报处，重看几分钟）。为它换每部片子几十次请求不划算。
 
@@ -347,7 +360,7 @@ RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus
 
 ### 2.8 openedId 必须同时进 Bundle
 
-`PageStore` 是进程级的。系统把这个 Activity 回收掉（128MB heap，开发机上还开着 "don't keep activities"）时，`PageStore` 跟着进程一起没，`openedId` 也就没了 —— 而 `navFocus` 因为进了 Bundle 还活着。
+`PageStore` 是进程级的。系统把这个 Activity 回收掉（整机只有 1.67GB，开发机上还开着 "don't keep activities"）时，`PageStore` 跟着进程一起没，`openedId` 也就没了 —— 而 `navFocus` 因为进了 Bundle 还活着。
 
 于是 `armRestore` 只剩 `navFocus` 这一条路。`navFocus` 是焦点事件顺手记的，返回过程中只要焦点被框架挪过一次，它就是错的。焦点于是落到第 0 张或第一个可见的卡上。
 
@@ -369,7 +382,7 @@ RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus
 
 ### 3.1 进程级缓存
 
-这台电视 heap 只有 128MB，开个详情页就可能把首页挤掉；开发者选项里还可能开着"不保留活动"（`always_finish_activities=1`，实测这台 ROM 上每次离开首页都有 `am_destroy_activity`）。
+这台电视整机只有 1.67GB，开个详情页就可能把首页挤掉；开发者选项里还可能开着"不保留活动"（`always_finish_activities=1`，实测这台 ROM 上每次离开首页都有 `am_destroy_activity`）。
 
 所以分页缓存**不能挂在 Activity 上**。`PageStore` 是进程级 `object`，`accessOrder` LinkedHashMap，上限 14 页。
 
@@ -624,7 +637,7 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 **不能用 `id.hashCode()`**：32 位，两万条时撞车概率约 6%（生日悖论 n²/2·2³²）。撞了会把两条当成同一条 —— 动画错乱、焦点跑到别的卡上，而且偶发，最难查。用 64 位 FNV-1a（质数 1099511628211），两万条撞车概率约 1e-11。
 
-也不维护 `id → Long` 映射表：两万条要 1~2MB，这台电视总共才 128MB 堆。
+也不维护 `id → Long` 映射表：两万条要 1~2MB，这台电视整机总共才 1.67GB。
 
 返回值一定非负：`RecyclerView.NO_ID` 是 -1，不能被占用。
 

@@ -22,7 +22,7 @@ class RuntimeProfileTest {
     fun `old 32 bit device gets lite profile`() {
         val profile = RuntimeProfile.decide(caps(api = 23, is64Bit = false, memoryMb = 128))
         assertEquals(RuntimeProfile.LITE, profile)
-        assertEquals(0.10, profile.imageCachePercent)
+        assertEquals(24 * 1024 * 1024, profile.imageCacheBytes)
     }
 
     @Test
@@ -70,23 +70,23 @@ class RuntimeProfileTest {
     }
 
     @Test
-    fun `buffer budget follows real ram size`() {
-        val tiny = RuntimeProfile.LITE.bufferBudgetBytes(256)
-        val small = RuntimeProfile.LITE.bufferBudgetBytes(1024)
-        val mid = RuntimeProfile.LITE.bufferBudgetBytes(1667)
-        val large = RuntimeProfile.LITE.bufferBudgetBytes(4096)
-
-        assertEquals(64L * 1024 * 1024, tiny.toLong())
-        assertEquals(128L * 1024 * 1024, small.toLong())
-        assertEquals(208, mid / 1024 / 1024)
-        assertEquals(256L * 1024 * 1024, large.toLong())
-        assertTrue(mid > small)
-        assertTrue(large >= mid)
+    fun `buffer budget is capped by heap not just ram`() {
+        val profile = RuntimeProfile.LITE
+        assertEquals(170, profile.bufferBudgetBytes(4096, 512) / 1024 / 1024)
+        assertEquals(128, profile.bufferBudgetBytes(1024, 512) / 1024 / 1024)
+        assertEquals(170, profile.bufferBudgetBytes(1628, 512) / 1024 / 1024)
     }
 
     @Test
-    fun `buffer budget falls back when ram is unknown`() {
+    fun `buffer budget stays inside the absolute bounds`() {
         val profile = RuntimeProfile.LITE
-        assertEquals(profile.defaultBufferBudgetBytes, profile.bufferBudgetBytes(0))
+        assertEquals(256L * 1024 * 1024, profile.bufferBudgetBytes(16384, 1024).toLong())
+        assertEquals(64L * 1024 * 1024, profile.bufferBudgetBytes(256, 128).toLong())
+    }
+
+    @Test
+    fun `buffer budget falls back when everything is unknown`() {
+        val profile = RuntimeProfile.LITE
+        assertEquals(profile.defaultBufferBudgetBytes, profile.bufferBudgetBytes(0, 0))
     }
 }

@@ -10,7 +10,7 @@
 
 一个通用的 **Emby / Jellyfin Android TV 客户端**，最低 **Android 6.0 / API 23**，32 位和 64 位电视都能装。
 
-它把选片、选源、选音轨、选解码都做在客户端里，默认全自动——遥控器上简单的点几下就能开始观影，老人都会用。新电视拿到完整能力；小米电视 4A 这类只有约 128MB 堆、没有 DTS 硬解的老设备也跑得动。
+它把选片、选源、选音轨、选解码都做在客户端里，默认全自动——遥控器上简单的点几下就能开始观影，老人都会用。新电视拿到完整能力；小米电视 4A 这类 1.6GB 内存、没有 DTS 硬解的老设备也跑得动。
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">

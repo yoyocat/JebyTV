@@ -34,6 +34,7 @@ data class Media3Config(
     val audioNeedsFfmpeg: Boolean,
     val bufferMinMs: Int,
     val bufferMaxMs: Int,
+    val backBufferMs: Int,
     val token: String?,
 )
 
@@ -108,7 +109,8 @@ class Media3Engine(
             val dsFactory = DefaultDataSource.Factory(context, okFactory)
             Log.i(
                 TAG,
-                "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms soft=${config.softwareOnly}",
+                "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms " +
+                    "back=${config.backBufferMs}ms soft=${config.softwareOnly}",
             )
 
             val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
@@ -131,6 +133,7 @@ class Media3Engine(
                             2_500,
                             5_000,
                         )
+                        .setBackBuffer(config.backBufferMs, true)
                         .build()
                 )
                 .setSeekParameters(SeekParameters.CLOSEST_SYNC)

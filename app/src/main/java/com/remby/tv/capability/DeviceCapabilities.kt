@@ -12,6 +12,7 @@ class DeviceCapabilities(
     val is64Bit: Boolean,
     val memoryClassMb: Int,
     val totalMemMb: Int = 0,
+    val largeMemoryClassMb: Int = 0,
     private val codecsProvider: () -> Set<String> = { emptySet() },
 ) {
     val codecs: Set<String> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -37,6 +38,7 @@ class DeviceCapabilities(
                 context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             }.getOrNull()
             val memory = runCatching { am?.memoryClass ?: 96 }.getOrDefault(96)
+            val largeMemory = runCatching { am?.largeMemoryClass ?: 0 }.getOrDefault(0)
             val totalMem = runCatching {
                 val info = ActivityManager.MemoryInfo()
                 am?.getMemoryInfo(info)
@@ -48,9 +50,13 @@ class DeviceCapabilities(
                 is64Bit = is64Bit,
                 memoryClassMb = memory,
                 totalMemMb = totalMem,
+                largeMemoryClassMb = largeMemory,
                 codecsProvider = ::readCodecs,
             )
-            Log.i(TAG, "device caps api=$api abi64=$is64Bit heap=$memory totalRam=${totalMem}MB")
+            Log.i(
+                TAG,
+                "device caps api=$api abi64=$is64Bit heap=$memory/$largeMemory totalRam=${totalMem}MB",
+            )
             return caps
         }
 

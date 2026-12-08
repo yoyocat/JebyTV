@@ -94,7 +94,7 @@ refactor: make focus a single piece of state with one exit point
 |---|---|
 | 目标设备 | 小米电视 4A，Amlogic S905，Android 6.0.1 |
 | ABI | `armeabi-v7a`（32 位）为主 |
-| 堆 | 128MB |
+| 堆 | 默认档 128MB，`largeHeap` 上限 512MB |
 | 面板 | 1080p |
 | 服务端 RTT | 205ms（海外 Cloudflare） |
 | 用户 | 家里老人 |

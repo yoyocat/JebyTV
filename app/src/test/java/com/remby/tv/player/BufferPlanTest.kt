@@ -4,71 +4,101 @@ import com.remby.tv.capability.RuntimeProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class BufferPlanTest {
 
-    private val budget = 64 * 1024 * 1024
+    private val budget = 170 * 1024 * 1024
+
+    private fun plan(
+        bitrate: Long,
+        profile: RuntimeProfile = RuntimeProfile.LITE,
+        grown: Boolean = false,
+    ) = BufferPlan.plan(bitrate, profile, budget, grown)
+
+    private fun bytes(bitrate: Long, ms: Int): Long = bitrate / 8 * ms / 1000
 
     @Test
-    fun `普通码率下由时间上限决定`() {
-        val (min, max) = BufferPlan.durations(7_095_108, RuntimeProfile.LITE, budget, grown = false)
-        assertEquals(15_000, min)
-        assertEquals(60_000, max)
+    fun `日常码率前向拿到两分钟，回看约四十秒`() {
+        val p = plan(4_689_045)
+        assertEquals(15_000, p.minMs)
+        assertEquals(120_000, p.maxMs)
+        assertTrue("back=${p.backMs}", p.backMs in 36_000..40_000)
     }
 
     @Test
-    fun `高码率按字节预算压回，不按秒数`() {
-        val bitrate = 45_000_000L
-        val (min, max) = BufferPlan.durations(bitrate, RuntimeProfile.LITE, budget, grown = false)
-        assertTrue(max < 15_000)
-        assertEquals(min, max)
-        val bytes = bitrate / 8 * max / 1000
-        assertTrue(bytes <= budget)
+    fun `前向加回看不超过预算`() {
+        val rates = listOf(2_000_000L, 4_689_045L, 9_010_000L, 20_000_000L, 40_700_000L, 76_700_000L)
+        for (bitrate in rates) {
+            val p = plan(bitrate)
+            val used = bytes(bitrate, p.maxMs) + bytes(bitrate, p.backMs)
+            assertTrue("$bitrate bps 用了 $used 字节，超出 $budget", used <= budget)
+        }
     }
 
     @Test
-    fun `预算越大高码率缓冲越深`() {
-        val bitrate = 25_000_000L
-        val small = BufferPlan.durations(bitrate, RuntimeProfile.LITE, budget, grown = false)
-        val large = BufferPlan.durations(
-            bitrate,
-            RuntimeProfile.LITE,
-            budget * 4,
-            grown = false,
-        )
-        assertTrue(large.second > small.second)
+    fun `回看只占八分之一预算`() {
+        val bitrate = 2_000_000L
+        val p = plan(bitrate)
+        val share = budget / 8
+        val used = bytes(bitrate, p.backMs)
+        assertTrue("回看 $used 字节，期望约 $share", abs(used - share) < 1000)
     }
 
     @Test
-    fun `低码率不会超过时间上限`() {
-        val (min, max) = BufferPlan.durations(2_000_000, RuntimeProfile.LITE, budget, grown = false)
-        assertEquals(15_000, min)
-        assertEquals(60_000, max)
+    fun `极低码率回看走满三分钟`() {
+        assertEquals(180_000, plan(100_000).backMs)
     }
 
     @Test
-    fun `卡过一次之后加预算但仍受字节约束`() {
-        val (min, max) = BufferPlan.durations(7_095_108, RuntimeProfile.LITE, budget, grown = true)
-        assertEquals(25_000, min)
-        assertTrue(max in min..120_000)
+    fun `高码率回看压到三秒下限`() {
+        val p = plan(76_700_000)
+        assertEquals(3_000, p.backMs)
+        assertTrue("前向 ${p.maxMs}ms 太浅", p.maxMs in 14_000..17_000)
     }
 
     @Test
-    fun `STANDARD 档位给更大的预算`() {
-        val (min, max) = BufferPlan.durations(
-            7_095_108,
-            RuntimeProfile.STANDARD,
-            budget * 2,
-            grown = false,
-        )
-        assertEquals(20_000, min)
-        assertEquals(90_000, max)
+    fun `高码率前向仍不低于十秒`() {
+        val p = plan(40_700_000)
+        assertTrue(p.maxMs >= 10_000)
+        assertTrue(p.minMs <= p.maxMs)
+    }
+
+    @Test
+    fun `极端码率按下限保底而不是抛异常`() {
+        val p = plan(200_000_000)
+        assertEquals(10_000, p.maxMs)
+        assertEquals(10_000, p.minMs)
+        assertEquals(3_000, p.backMs)
     }
 
     @Test
     fun `码率未知时退回时间上限`() {
-        val (min, max) = BufferPlan.durations(0L, RuntimeProfile.LITE, budget, grown = false)
-        assertEquals(15_000, min)
-        assertEquals(60_000, max)
+        val p = plan(0L)
+        assertEquals(15_000, p.minMs)
+        assertEquals(60_000, p.maxMs)
+        assertEquals(180_000, p.backMs)
+    }
+
+    @Test
+    fun `卡过一次之后起播门槛抬高`() {
+        val p = plan(4_689_045, grown = true)
+        assertEquals(25_000, p.minMs)
+        assertEquals(120_000, p.maxMs)
+    }
+
+    @Test
+    fun `STANDARD 档位起播门槛更高`() {
+        val p = plan(7_095_108, profile = RuntimeProfile.STANDARD)
+        assertEquals(20_000, p.minMs)
+        assertEquals(120_000, p.maxMs)
+    }
+
+    @Test
+    fun `预算翻倍后高码率前向更深`() {
+        val bitrate = 40_700_000L
+        val small = BufferPlan.plan(bitrate, RuntimeProfile.LITE, budget, false)
+        val large = BufferPlan.plan(bitrate, RuntimeProfile.LITE, budget * 2, false)
+        assertTrue(large.maxMs > small.maxMs)
     }
 }

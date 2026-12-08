@@ -2,35 +2,46 @@ package com.remby.tv.player
 
 import com.remby.tv.capability.RuntimeProfile
 
+data class BufferSizes(
+    val minMs: Int,
+    val maxMs: Int,
+    val backMs: Int,
+)
+
 object BufferPlan {
 
     private const val GROW_MIN_MS = 10_000
-    private const val GROW_MAX_MS = 15_000
     private const val GROW_MIN_CEILING_MS = 45_000
-    private const val GROW_MAX_CEILING_MS = 120_000
     private const val FLOOR_MS = 10_000
+    private const val FORWARD_MAX_MS = 120_000
+    private const val BACK_MIN_MS = 3_000
+    private const val BACK_MAX_MS = 180_000
+    private const val BACK_BUDGET_SHARE = 8
 
-    fun durations(
+    fun plan(
         bitrateBps: Long,
         profile: RuntimeProfile,
         budgetBytes: Int,
         grown: Boolean,
-    ): Pair<Int, Int> {
+    ): BufferSizes {
         val minMs = if (grown) {
             minOf(profile.bufferMinMs + GROW_MIN_MS, GROW_MIN_CEILING_MS)
         } else {
             profile.bufferMinMs
         }
-        val maxMs = if (grown) {
-            minOf(profile.bufferMaxMs + GROW_MAX_MS, GROW_MAX_CEILING_MS)
-        } else {
-            profile.bufferMaxMs
+        if (bitrateBps <= 0L) {
+            return BufferSizes(minMs, profile.bufferMaxMs, BACK_MAX_MS)
         }
-        if (bitrateBps <= 0L) return minMs to maxMs
 
         val bytesPerSecond = bitrateBps / 8.0
-        val budgetMs = (budgetBytes / bytesPerSecond * 1000.0).toInt()
-        val capped = budgetMs.coerceIn(FLOOR_MS, maxMs)
-        return minOf(minMs, capped) to capped
+        fun msOf(bytes: Double): Int = (bytes / bytesPerSecond * 1000.0).toInt()
+
+        val backMs = msOf(budgetBytes.toDouble() / BACK_BUDGET_SHARE)
+            .coerceIn(BACK_MIN_MS, BACK_MAX_MS)
+        val backBytes = backMs * bytesPerSecond / 1000.0
+        val forwardBudget = (budgetBytes - backBytes).coerceAtLeast(budgetBytes / 2.0)
+        val forwardMs = msOf(forwardBudget).coerceIn(FLOOR_MS, FORWARD_MAX_MS)
+
+        return BufferSizes(minOf(minMs, forwardMs), forwardMs, backMs)
     }
 }

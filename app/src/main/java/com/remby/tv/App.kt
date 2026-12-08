@@ -3,12 +3,14 @@ package com.remby.tv
 import android.app.AlarmManager
 import android.app.Application
 import android.app.PendingIntent
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import coil.imageLoader
 import coil.memory.MemoryCache
 import com.remby.tv.api.Net
 import com.remby.tv.capability.DeviceCapabilities
@@ -181,7 +183,10 @@ class App : Application(), ImageLoaderFactory {
         instance = this
         capabilities = DeviceCapabilities.detect(this)
         runtimeProfile = RuntimeProfile.decide(capabilities)
-        bufferBudgetBytes = runtimeProfile.bufferBudgetBytes(capabilities.totalMemMb)
+        bufferBudgetBytes = runtimeProfile.bufferBudgetBytes(
+            capabilities.totalMemMb,
+            capabilities.largeMemoryClassMb,
+        )
         displayDensity = resources.displayMetrics.density
         session = Session(this)
         repo = Repo(session)
@@ -189,16 +194,32 @@ class App : Application(), ImageLoaderFactory {
         installCrashGuard()
     }
 
-    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
-        .okHttpClient { Net.http }
-        .crossfade(false)
-        .respectCacheHeaders(false)
-        .memoryCache {
-            MemoryCache.Builder(this)
-                .maxSizePercent(runtimeProfile.imageCachePercent)
-                .build()
+    private var imageLoaderCreated = false
+
+    override fun newImageLoader(): ImageLoader {
+        val loader = ImageLoader.Builder(this)
+            .okHttpClient { Net.http }
+            .crossfade(false)
+            .respectCacheHeaders(false)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizeBytes(runtimeProfile.imageCacheBytes)
+                    .build()
+            }
+            .build()
+        imageLoaderCreated = true
+        return loader
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!imageLoaderCreated) return
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            imageLoader.memoryCache?.clear()
         }
-        .build()
+    }
 
     private fun installCrashGuard() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()

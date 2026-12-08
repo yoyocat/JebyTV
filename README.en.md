@@ -10,7 +10,7 @@
 
 A general-purpose **Emby / Jellyfin client for Android TV**, requiring **Android 6.0 / API 23** or newer, with both 32-bit and 64-bit builds.
 
-Picking a title, a source, an audio track, a decoder: all of it happens inside the client and is automatic by default. A few presses on the remote and the film starts, elderly family members included. A modern TV gets the full feature set; constrained boxes such as the Xiaomi TV 4A, with roughly 128 MB of heap and no DTS hardware decoding, run it just as well.
+Picking a title, a source, an audio track, a decoder: all of it happens inside the client and is automatic by default. A few presses on the remote and the film starts, elderly family members included. A modern TV gets the full feature set; constrained 1.6GB boxes such as the Xiaomi TV 4A, with no DTS hardware decoding, run it just as well.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
