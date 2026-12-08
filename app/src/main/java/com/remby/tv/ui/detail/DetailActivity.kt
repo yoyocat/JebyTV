@@ -184,8 +184,8 @@ class DetailActivity : Activity() {
     private fun applyLocalProgressToRow() {
         for (i in 0 until episodeAdapter.itemCount) {
             val ep = episodeAdapter.itemAt(i) ?: continue
-            val ticks = App.repo.localPosition(ep.id) ?: continue
-            episodeAdapter.applyPosition(ep.id, ticks)
+            val (ticks, durationTicks) = App.repo.localPlayback(ep.id) ?: continue
+            episodeAdapter.applyPosition(ep.id, ticks, durationTicks)
         }
     }
 

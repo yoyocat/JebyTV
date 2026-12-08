@@ -43,12 +43,16 @@ class EpisodeAdapter(
         indexOfId(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
     }
 
-    fun applyPosition(id: String, ticks: Long) {
+    fun applyPosition(id: String, ticks: Long, durationTicks: Long) {
         val i = indexOfId(id)
         if (i < 0) return
         val old = data[i]
-        if (old.userData?.playbackPositionTicks == ticks) return
+        val runtime = (old.runTimeTicks ?: 0L).takeIf { it > 0L }
+            ?: durationTicks.takeIf { it > 0L }
+            ?: old.runTimeTicks
+        if (old.userData?.playbackPositionTicks == ticks && old.runTimeTicks == runtime) return
         data[i] = old.copy(
+            runTimeTicks = runtime,
             userData = (old.userData ?: UserData()).copy(playbackPositionTicks = ticks),
         )
         notifyItemChanged(i)
@@ -104,8 +108,14 @@ class EpisodeAdapter(
             if (suffix.isEmpty()) tvName.hide() else tvName.show()
             val pos = item.userData?.playbackPositionTicks ?: 0L
             val total = item.runTimeTicks ?: 0L
-            if (pos > 0L && total > 0L) {
-                pbWatch.progress = ((pos.toDouble() / total) * 1000).toInt().coerceIn(0, 1000)
+            val pct = item.userData?.playedPercentage ?: 0.0
+            val fraction = when {
+                pos > 0L && total > 0L -> pos.toDouble() / total
+                pct > 0.0 -> pct / 100.0
+                else -> 0.0
+            }
+            if (fraction > 0.0) {
+                pbWatch.progress = (fraction * 1000).toInt().coerceIn(0, 1000)
                 pbWatch.show()
             } else {
                 pbWatch.hide()

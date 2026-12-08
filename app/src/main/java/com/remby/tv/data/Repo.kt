@@ -183,17 +183,29 @@ class Repo(private val session: Session) {
         return null
     }
 
-    private val localPositions = ConcurrentHashMap<String, Pair<Long, Long>>()
+    private class LocalPlay(val ticks: Long, val durationTicks: Long, val at: Long)
 
-    fun rememberPosition(itemId: String, positionTicks: Long) {
+    private val localPositions = ConcurrentHashMap<String, LocalPlay>()
+
+    fun rememberPosition(itemId: String, positionTicks: Long, durationTicks: Long = 0L) {
         if (itemId.isEmpty()) return
-        localPositions[itemId] = positionTicks.coerceAtLeast(0L) to SystemClock.elapsedRealtime()
+        val keep = durationTicks.takeIf { it > 0L }
+            ?: localPositions[itemId]?.durationTicks
+            ?: 0L
+        localPositions[itemId] = LocalPlay(
+            ticks = positionTicks.coerceAtLeast(0L),
+            durationTicks = keep,
+            at = SystemClock.elapsedRealtime(),
+        )
     }
 
-    fun localPosition(itemId: String): Long? {
-        val (ticks, at) = localPositions[itemId] ?: return null
-        return if (SystemClock.elapsedRealtime() - at <= LOCAL_TRUST_MS) ticks else null
+    fun localPlayback(itemId: String): Pair<Long, Long>? {
+        val p = localPositions[itemId] ?: return null
+        if (SystemClock.elapsedRealtime() - p.at > LOCAL_TRUST_MS) return null
+        return p.ticks to p.durationTicks
     }
+
+    fun localPosition(itemId: String): Long? = localPlayback(itemId)?.first
 
     private val detailEpisode = ConcurrentHashMap<String, String>()
 

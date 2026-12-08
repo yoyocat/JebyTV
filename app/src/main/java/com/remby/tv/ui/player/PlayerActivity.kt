@@ -333,7 +333,11 @@ class PlayerActivity : Activity() {
         super.onPause()
         val p = player ?: return
         if (p.playbackState == Player.STATE_IDLE) return
-        App.repo.rememberPosition(itemId, p.currentPosition.coerceAtLeast(0L).msToTicks())
+        App.repo.rememberPosition(
+            itemId = itemId,
+            positionTicks = p.currentPosition.coerceAtLeast(0L).msToTicks(),
+            durationTicks = p.duration.coerceAtLeast(0L).msToTicks(),
+        )
     }
 
     override fun onStop() {
@@ -1016,6 +1020,11 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun durationTicks(p: Player?): Long {
+        val ms = p?.duration ?: 0L
+        return if (ms > 0L) ms.msToTicks() else 0L
+    }
+
     private fun reportStopped() {
         val p = player
         val pos = if (p != null && p.playbackState != Player.STATE_IDLE) {
@@ -1024,7 +1033,7 @@ class PlayerActivity : Activity() {
             resumeMs
         }
         App.repo.applyLocalProgress(itemId, pos.msToTicks())
-        App.repo.rememberPosition(itemId, pos.msToTicks())
+        App.repo.rememberPosition(itemId, pos.msToTicks(), durationTicks(p))
         App.repo.invalidateItem(itemId)
 
         val src = currentSource() ?: return
