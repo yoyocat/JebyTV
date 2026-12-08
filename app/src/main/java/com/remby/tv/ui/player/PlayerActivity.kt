@@ -27,10 +27,13 @@ import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.ui.PlayerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.App
 import com.remby.tv.BuildConfig
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
@@ -46,12 +49,13 @@ import com.remby.tv.player.engine.Media3Config
 import com.remby.tv.player.engine.Media3Engine
 import com.remby.tv.player.engine.PlaybackEngine
 import com.remby.tv.settings.SubtitleStyle
+import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
-import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
+import com.remby.tv.util.resumePositionMs
 import java.util.concurrent.atomic.AtomicBoolean
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import kotlinx.coroutines.CancellationException
@@ -153,7 +157,8 @@ class PlayerActivity : Activity() {
     private lateinit var tvDuration: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var tvScrubHint: TextView
-    private lateinit var btnPlay: TextView
+    private lateinit var rvEpisodes: RecyclerView
+    private lateinit var episodeAdapter: EpisodeAdapter
     private lateinit var tvHint: TextView
     private lateinit var tvError: TextView
     private lateinit var loadingPanel: View
@@ -242,7 +247,7 @@ class PlayerActivity : Activity() {
         tvDuration = findViewById(R.id.tvDuration)
         seekBar = findViewById(R.id.seekBar)
         tvScrubHint = findViewById(R.id.tvScrubHint)
-        btnPlay = findViewById(R.id.btnPlay)
+        rvEpisodes = findViewById(R.id.rvEpisodes)
         tvHint = findViewById(R.id.tvHint)
         tvError = findViewById(R.id.tvError)
         loadingPanel = findViewById(R.id.loadingPanel)
@@ -268,8 +273,13 @@ class PlayerActivity : Activity() {
         tvTitle.text = title
         tvDuration.text = "00:00"
 
-        btnPlay.tvFocusScale(1.04f)
-        btnPlay.setOnClickListener { togglePlay() }
+        episodeAdapter = EpisodeAdapter(
+            onClick = { ep -> switchEpisode(ep) },
+            onFocus = { resetAutoHide() },
+        )
+        rvEpisodes.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        rvEpisodes.adapter = episodeAdapter
+        rvEpisodes.itemAnimator = null
 
         seekBar.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
@@ -282,6 +292,7 @@ class PlayerActivity : Activity() {
         }
 
         prepare()
+        loadEpisodes()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -303,6 +314,7 @@ class PlayerActivity : Activity() {
         tvError.hide()
         hideLoading()
         prepare()
+        loadEpisodes()
     }
 
     private fun readIntent(intent: Intent?) {
@@ -489,7 +501,6 @@ class PlayerActivity : Activity() {
                         }
                         if (seen) hideLoading()
                         hideHint()
-                        updatePlayButton()
                     }
                     Player.STATE_BUFFERING -> {
                         val now = SystemClock.uptimeMillis()
@@ -511,7 +522,6 @@ class PlayerActivity : Activity() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                updatePlayButton()
                 if (isPlaying) {
                     hideHint()
                     hideLoading()
@@ -929,6 +939,63 @@ class PlayerActivity : Activity() {
 
     private fun currentSource(): MediaSource? = sources.getOrNull(sourceIndex)
 
+    private fun loadEpisodes() {
+        val sid = seriesId
+        if (sid.isEmpty()) {
+            rvEpisodes.hide()
+            return
+        }
+        App.repo.cachedEpisodes(sid)?.let { list ->
+            applyEpisodes(list)
+            return
+        }
+        scope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching { App.repo.episodes(sid) }.getOrDefault(emptyList())
+            }
+            if (list.isEmpty() || destroyed) return@launch
+            applyEpisodes(list)
+        }
+    }
+
+    private fun applyEpisodes(list: List<BaseItem>) {
+        episodeAdapter.submit(list, itemId)
+        if (list.size > 1) rvEpisodes.show() else rvEpisodes.hide()
+    }
+
+    private fun focusEpisodes(): Boolean {
+        if (episodeAdapter.itemCount == 0) return false
+        val idx = episodeAdapter.indexOfId(itemId).coerceAtLeast(0)
+        (rvEpisodes.layoutManager as? LinearLayoutManager)
+            ?.scrollToPositionWithOffset((idx - 1).coerceAtLeast(0), 0)
+        focusEpisodeAt(idx, 2)
+        return true
+    }
+
+    private fun focusEpisodeAt(idx: Int, retries: Int) {
+        rvEpisodes.post {
+            val holder = rvEpisodes.findViewHolderForAdapterPosition(idx)
+            val target = holder?.itemView ?: rvEpisodes.getChildAt(0)
+            if (target?.requestFocus() == true) return@post
+            if (retries > 0) focusEpisodeAt(idx, retries - 1)
+        }
+    }
+
+    private fun switchEpisode(ep: BaseItem) {
+        if (ep.id == itemId) {
+            hideControls()
+            return
+        }
+        reportStopped()
+        hideControls()
+        val pos = resumePositionMs(
+            serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
+            localTicks = App.repo.localPosition(ep.id),
+            totalTicks = ep.runTimeTicks ?: 0L,
+        )
+        startActivity(intentFor(this, ep.id, ep.displayName, pos, seriesId = ep.seriesId))
+    }
+
     private fun reportStart() {
         val src = currentSource() ?: return
         val pos = (player?.currentPosition ?: resumeMs).msToTicks()
@@ -999,7 +1066,6 @@ class PlayerActivity : Activity() {
                 }
                 if (scrubActive) scrubTargetMs = pos
             }
-            updatePlayButton()
             ui.postDelayed(this, UI_TICK_MS)
         }
     }
@@ -1015,13 +1081,12 @@ class PlayerActivity : Activity() {
         ui.post(uiTicker)
     }
 
-    private fun updatePlayButton() {
-        val p = player ?: return
-        btnPlay.text = if (p.isPlaying) "暂停" else "播放"
-    }
-
     private val autoHide = Runnable {
         if (!controlsVisible) return@Runnable
+        if (rvEpisodes.hasFocus()) {
+            resetAutoHide()
+            return@Runnable
+        }
         scrubActive = false
         hideControls()
     }
@@ -1033,7 +1098,7 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(uiTicker)
         ui.post(uiTicker)
         val focused = if ((player?.duration ?: 0L) > 0L) seekBar.requestFocus() else false
-        if (!focused) btnPlay.requestFocus()
+        if (!focused) focusEpisodes()
     }
 
     private fun hideControls() {
@@ -1106,8 +1171,9 @@ class PlayerActivity : Activity() {
         if (dur > 0L) slideProgressTo(progressFor(scrubTargetMs))
 
         val delta = scrubDelta()
+        val nav = if (episodeAdapter.itemCount > 0) "下键选集　" else ""
         tvScrubHint.text = if (!scrubMoved || kotlin.math.abs(delta) < 1_000L) {
-            "按左右键调整位置　　返回关闭"
+            "左右键调整位置　${nav}返回关闭"
         } else {
             val sign = if (delta > 0) "+" else "-"
             "$sign${formatDuration(kotlin.math.abs(delta))}　OK 跳转　返回取消"
@@ -1251,7 +1317,6 @@ class PlayerActivity : Activity() {
         } else {
             p.play()
         }
-        updatePlayButton()
         if (controlsVisible) resetAutoHide()
     }
 
@@ -1337,6 +1402,10 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_NUMPAD_ENTER,
             -> {
                 if (!down) return true
+                if (rvEpisodes.hasFocus()) {
+                    rvEpisodes.findFocus()?.performClick()
+                    return true
+                }
                 if (!controlsVisible) {
                     togglePlay()
                     return true
@@ -1355,11 +1424,13 @@ class PlayerActivity : Activity() {
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
                 if (down) onHorizontal(-1, event.repeatCount) else endHorizontal(-1)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
                 if (down) onHorizontal(1, event.repeatCount) else endHorizontal(1)
                 return true
             }
@@ -1381,7 +1452,7 @@ class PlayerActivity : Activity() {
                     showControls()
                     return true
                 }
-                btnPlay.requestFocus()
+                if (!focusEpisodes()) seekBar.requestFocus()
                 resetAutoHide()
                 return true
             }
