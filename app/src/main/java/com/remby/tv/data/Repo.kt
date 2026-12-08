@@ -183,21 +183,28 @@ class Repo(private val session: Session) {
         return null
     }
 
-    @Volatile
-    var lastPlayedId: String = ""
-        private set
-
     private val localPositions = ConcurrentHashMap<String, Pair<Long, Long>>()
 
     fun rememberPosition(itemId: String, positionTicks: Long) {
         if (itemId.isEmpty()) return
-        lastPlayedId = itemId
         localPositions[itemId] = positionTicks.coerceAtLeast(0L) to SystemClock.elapsedRealtime()
     }
 
     fun localPosition(itemId: String): Long? {
         val (ticks, at) = localPositions[itemId] ?: return null
         return if (SystemClock.elapsedRealtime() - at <= LOCAL_TRUST_MS) ticks else null
+    }
+
+    private val detailEpisode = ConcurrentHashMap<String, String>()
+
+    fun setDetailEpisode(seriesKey: String?, episodeId: String) {
+        if (seriesKey.isNullOrEmpty() || episodeId.isEmpty()) return
+        detailEpisode[seriesKey] = episodeId
+    }
+
+    fun detailEpisode(seriesKey: String?): String? {
+        if (seriesKey.isNullOrEmpty()) return null
+        return detailEpisode[seriesKey]
     }
 
     private val itemCache = ConcurrentHashMap<String, BaseItem>()

@@ -994,6 +994,7 @@ class PlayerActivity : Activity() {
             localTicks = App.repo.localPosition(ep.id),
             totalTicks = ep.runTimeTicks ?: 0L,
         )
+        App.repo.setDetailEpisode(ep.seriesId ?: ep.id, ep.id)
         startActivity(intentFor(this, ep.id, episodeTitle(ep), pos, seriesId = ep.seriesId))
     }
 

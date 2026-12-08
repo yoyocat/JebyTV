@@ -56,6 +56,7 @@ class DetailActivity : Activity() {
 
     companion object {
         private const val E_ID = "id"
+        private const val E_SERIES = "series"
         private const val E_NAME = "name"
         private const val E_OVERVIEW = "overview"
         private const val E_YEAR = "year"
@@ -66,7 +67,9 @@ class DetailActivity : Activity() {
 
         fun intentFor(context: Context, item: BaseItem): Intent =
             Intent(context, DetailActivity::class.java).apply {
+                App.repo.setDetailEpisode(item.seriesId ?: item.id, item.id)
                 putExtra(E_ID, item.id)
+                putExtra(E_SERIES, item.seriesId)
                 putExtra(E_NAME, item.displayName)
                 putExtra(E_OVERVIEW, item.overview)
                 putExtra(E_YEAR, item.productionYear ?: 0)
@@ -105,8 +108,6 @@ class DetailActivity : Activity() {
     private var userPickedSource = false
     private var userPickedAudio = false
     private var userPickedSub = false
-
-    private var launchedPlayer = false
 
     private val probedSourceIds = HashSet<String>()
 
@@ -151,42 +152,41 @@ class DetailActivity : Activity() {
             tvStatus.show()
             return
         }
-        bind(App.repo.cachedItem(fromIntent.id) ?: fromIntent)
+        bind(startItem(fromIntent))
         btnPlay.requestFocus()
-        refresh(fromIntent.id)
+        refresh(item?.id ?: fromIntent.id)
+    }
+
+    private fun startItem(fromIntent: BaseItem): BaseItem {
+        val want = App.repo.detailEpisode(fromIntent.seriesId ?: fromIntent.id) ?: return fromIntent
+        if (want == fromIntent.id) return App.repo.cachedItem(want) ?: fromIntent
+        App.repo.cachedItem(want)?.let { return it }
+        App.repo.cachedEpisodes(fromIntent.seriesId)?.firstOrNull { it.id == want }?.let { return it }
+        return fromIntent
     }
 
     override fun onResume() {
         super.onResume()
-        if (launchedPlayer) {
-            launchedPlayer = false
-            syncToPlayedEpisode()
-        }
-        syncRowProgress()
+        resolveCurrent()
     }
 
-    private fun syncToPlayedEpisode() {
-        val it = item ?: return
-        val played = App.repo.lastPlayedId
-        if (played.isEmpty() || played == it.id) {
-            refreshPlayButtons(it)
-            return
-        }
-        val idx = episodeAdapter.indexOfId(played)
-        if (idx < 0) {
-            refreshPlayButtons(it)
-            return
-        }
-        val ep = episodeAdapter.itemAt(idx) ?: return
+    private fun resolveCurrent(): Boolean {
+        val cur = item ?: return false
+        if (episodeAdapter.itemCount == 0) return false
+        val want = App.repo.detailEpisode(cur.seriesId ?: cur.id) ?: return false
+        if (want == cur.id) return false
+        val ep = episodeAdapter.itemAt(episodeAdapter.indexOfId(want)) ?: return false
         adopt(ep)
-        refresh(played)
+        refresh(ep.id)
+        return true
     }
 
-    private fun syncRowProgress() {
-        val played = App.repo.lastPlayedId
-        if (played.isEmpty()) return
-        val ticks = App.repo.localPosition(played) ?: return
-        episodeAdapter.applyPosition(played, ticks)
+    private fun applyLocalProgressToRow() {
+        for (i in 0 until episodeAdapter.itemCount) {
+            val ep = episodeAdapter.itemAt(i) ?: continue
+            val ticks = App.repo.localPosition(ep.id) ?: continue
+            episodeAdapter.applyPosition(ep.id, ticks)
+        }
     }
 
     override fun onDestroy() {
@@ -204,10 +204,12 @@ class DetailActivity : Activity() {
 
     private fun itemFromIntent(): BaseItem? {
         val id = intent?.getStringExtra(E_ID) ?: return null
+        val series = intent?.getStringExtra(E_SERIES)
         return BaseItem(
             id = id,
             name = intent.getStringExtra(E_NAME).orEmpty(),
-            type = "Movie",
+            type = if (series.isNullOrEmpty()) "Movie" else "Episode",
+            seriesId = series,
             overview = intent.getStringExtra(E_OVERVIEW),
             productionYear = intent.getIntExtra(E_YEAR, 0).takeIf { it > 1900 },
             runTimeTicks = intent.getLongExtra(E_RUNTIME, 0L),
@@ -233,6 +235,8 @@ class DetailActivity : Activity() {
 
         bindHeader(it)
         loadEpisodes(it)
+        resolveCurrent()
+        if (item?.id != it.id) return
 
         val srcs = it.mediaSources.orEmpty()
         if (srcs.isNotEmpty()) {
@@ -618,7 +622,8 @@ class DetailActivity : Activity() {
     private fun applyEpisodes(list: List<BaseItem>, currentId: String) {
         tvEpisodeLabel.text = "选集　共${list.size}集"
         episodeAdapter.submit(list, currentId)
-        scrollRowTo(currentId)
+        applyLocalProgressToRow()
+        if (!resolveCurrent()) scrollRowTo(currentId)
     }
 
     private fun openEpisode(ep: BaseItem, fromStart: Boolean = false) {
@@ -631,9 +636,7 @@ class DetailActivity : Activity() {
                 totalTicks = ep.runTimeTicks ?: 0L,
             )
         }
-        adopt(ep)
-        refresh(ep.id)
-        launchedPlayer = true
+        App.repo.setDetailEpisode(ep.seriesId ?: ep.id, ep.id)
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
@@ -656,7 +659,7 @@ class DetailActivity : Activity() {
 
     private fun askResumeOrRestart(ep: BaseItem, pos: Long) {
         val view = layoutInflater.inflate(R.layout.dialog_episode_action, null)
-        view.findViewById<TextView>(R.id.tvActionTitle).text = ep.displayName
+        view.findViewById<TextView>(R.id.tvActionTitle).text = episodeTitle(ep)
 
         val total = ep.runTimeTicks?.ticksToMs() ?: 0L
         view.findViewById<TextView>(R.id.tvActionMeta).text = if (total > 0L) {
@@ -702,7 +705,7 @@ class DetailActivity : Activity() {
             else -> pos
         }
 
-        launchedPlayer = true
+        App.repo.setDetailEpisode(it.seriesId ?: it.id, it.id)
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
