@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.UserData
+import com.remby.tv.util.episodeNameSuffix
 import com.remby.tv.util.episodeNumberLabel
 
 class EpisodeAdapter(
@@ -94,11 +95,13 @@ class EpisodeAdapter(
         ) {
             onFocusHolder = { onFocus(item) }
 
-            tvNumber.text = numberLabel(item)
+            tvNumber.text = episodeNumberLabel(item).ifEmpty { "第 ? 集" }
             tvNumber.setTextColor(
                 itemView.context.getColor(if (current) R.color.accent else R.color.text_secondary),
             )
-            tvName.text = item.name.takeIf { it.isNotBlank() } ?: numberLabel(item)
+            val suffix = episodeNameSuffix(item)
+            tvName.text = suffix
+            if (suffix.isEmpty()) tvName.hide() else tvName.show()
             val pos = item.userData?.playbackPositionTicks ?: 0L
             val total = item.runTimeTicks ?: 0L
             if (pos > 0L && total > 0L) {
@@ -110,8 +113,5 @@ class EpisodeAdapter(
 
             itemView.setOnClickListener { onClick(item) }
         }
-
-        private fun numberLabel(item: BaseItem): String =
-            episodeNumberLabel(item).ifEmpty { "第 ? 集" }
     }
 }
