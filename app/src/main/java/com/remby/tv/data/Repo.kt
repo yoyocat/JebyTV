@@ -21,6 +21,7 @@ class Repo(private val session: Session) {
         const val ITEM_CACHE_MAX = 8
         const val EPISODE_LIMIT = 500
         const val EPISODE_CACHE_MAX = 3
+        const val RESUME_MAX = 12
     }
 
     @Volatile
@@ -132,9 +133,18 @@ class Repo(private val session: Session) {
     }
 
     fun applyLocalProgress(itemId: String, positionTicks: Long) {
+        if (positionTicks <= 0L) return
+        patchEpisodeCache(itemId, positionTicks)
         val c = homeCache ?: return
         val idx = c.resume.indexOfFirst { it.id == itemId }
-        if (idx < 0) return
+        if (idx < 0) {
+            val item = knownItem(itemId) ?: return
+            val entry = item.copy(
+                userData = (item.userData ?: UserData()).copy(playbackPositionTicks = positionTicks),
+            )
+            homeCache = c.copy(resume = (listOf(entry) + c.resume).take(RESUME_MAX))
+            return
+        }
         val old = c.resume[idx]
         val total = old.runTimeTicks ?: 0L
 
@@ -151,10 +161,37 @@ class Repo(private val session: Session) {
         homeCache = c.copy(resume = list)
     }
 
+    private fun patchEpisodeCache(itemId: String, positionTicks: Long) {
+        episodeCache.keys.toList().forEach { sid ->
+            val list = episodeCache[sid] ?: return@forEach
+            val idx = list.indexOfFirst { it.id == itemId }
+            if (idx < 0) return@forEach
+            val old = list[idx]
+            val updated = ArrayList(list)
+            updated[idx] = old.copy(
+                userData = (old.userData ?: UserData()).copy(playbackPositionTicks = positionTicks),
+            )
+            episodeCache[sid] = updated
+        }
+    }
+
+    private fun knownItem(itemId: String): BaseItem? {
+        itemCache[itemId]?.let { return it }
+        episodeCache.values.forEach { list ->
+            list.firstOrNull { it.id == itemId }?.let { return it }
+        }
+        return null
+    }
+
+    @Volatile
+    var lastPlayedId: String = ""
+        private set
+
     private val localPositions = ConcurrentHashMap<String, Pair<Long, Long>>()
 
     fun rememberPosition(itemId: String, positionTicks: Long) {
         if (itemId.isEmpty()) return
+        lastPlayedId = itemId
         localPositions[itemId] = positionTicks.coerceAtLeast(0L) to SystemClock.elapsedRealtime()
     }
 

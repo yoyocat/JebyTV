@@ -32,6 +32,24 @@ class EpisodeAdapter(
         notifyDataSetChanged()
     }
 
+    fun setCurrent(id: String?) {
+        if (id == currentId) return
+        val old = currentId
+        currentId = id
+        indexOfId(old).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+        indexOfId(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
+    }
+
+    fun applyProgress(list: List<BaseItem>) {
+        val byId = list.associateBy { it.id }
+        for (i in data.indices) {
+            val fresh = byId[data[i].id] ?: continue
+            if (fresh.userData?.playbackPositionTicks == data[i].userData?.playbackPositionTicks) continue
+            data[i] = fresh
+            notifyItemChanged(i)
+        }
+    }
+
     fun indexOfId(id: String?): Int {
         if (id.isNullOrEmpty()) return -1
         return data.indexOfFirst { it.id == id }

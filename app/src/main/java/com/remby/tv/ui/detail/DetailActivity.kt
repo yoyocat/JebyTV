@@ -2,12 +2,16 @@ package com.remby.tv.ui.detail
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.CheckedTextView
 import android.widget.ImageView
@@ -28,6 +32,7 @@ import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.displayProfile
+import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.setCardSize
 import com.remby.tv.ui.common.setScaledTextSize
@@ -35,6 +40,7 @@ import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.player.PlayerActivity
 import com.remby.tv.util.playButtonText
+import com.remby.tv.util.formatDuration
 import com.remby.tv.util.resumePositionMs
 import com.remby.tv.util.ticksToMs
 import kotlinx.coroutines.CoroutineScope
@@ -99,10 +105,6 @@ class DetailActivity : Activity() {
     private var userPickedAudio = false
     private var userPickedSub = false
 
-    private var playedSinceResume = false
-
-    private var lastPlayedId: String = ""
-
     private val probedSourceIds = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,7 +129,7 @@ class DetailActivity : Activity() {
         ivPoster.setCardSize(270, 405, scale)
         tvTitle.setScaledTextSize(38f, scale)
 
-        episodeAdapter = EpisodeAdapter(onClick = { ep -> openEpisode(ep) })
+        episodeAdapter = EpisodeAdapter(onClick = { ep -> onEpisodePicked(ep) })
         rvEpisodes.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         rvEpisodes.adapter = episodeAdapter
         rvEpisodes.itemAnimator = null
@@ -153,15 +155,31 @@ class DetailActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!playedSinceResume) return
-        playedSinceResume = false
-        val played = lastPlayedId
+        syncToPlayedEpisode()
+        syncRowProgress()
+    }
+
+    private fun syncRowProgress() {
+        val sid = item?.seriesId ?: return
+        val list = App.repo.cachedEpisodes(sid) ?: return
+        episodeAdapter.applyProgress(list)
+    }
+
+    private fun syncToPlayedEpisode() {
         val it = item ?: return
-        if (played.isNotEmpty() && played != it.id) {
-            refresh(played)
+        val played = App.repo.lastPlayedId
+        if (played.isEmpty() || played == it.id) {
+            if (sources.isEmpty()) refresh(it.id) else refreshPlayButtons(it)
             return
         }
-        refreshPlayButtons(it)
+        val idx = episodeAdapter.indexOfId(played)
+        if (idx < 0) {
+            refreshPlayButtons(it)
+            return
+        }
+        val ep = episodeAdapter.itemAt(idx) ?: return
+        adopt(ep)
+        refresh(played)
     }
 
     override fun onDestroy() {
@@ -203,29 +221,10 @@ class DetailActivity : Activity() {
     }
 
     private fun bind(it: BaseItem) {
-        if (item?.id != it.id) {
-            sources = emptyList()
-            sourceIdx = 0
-            audioOrdinal = -1
-            subOrdinal = -1
-            userPickedSource = false
-            userPickedAudio = false
-            userPickedSub = false
-            probedSourceIds.clear()
-        }
+        if (item?.id != it.id) resetMediaState()
         item = it
 
-        val poster = App.repo.server.posterUrl(it, App.detailPosterHeightPx)
-        if (poster != null) {
-            ivPoster.load(poster) { crossfade(false) }
-        }
-
-        tvTitle.text = it.displayName
-        val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
-        tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
-        tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
-
-        refreshPlayButtons(it)
+        bindHeader(it)
         loadEpisodes(it)
 
         val srcs = it.mediaSources.orEmpty()
@@ -243,6 +242,49 @@ class DetailActivity : Activity() {
             }
         }
         refreshPickers()
+    }
+
+    private fun resetMediaState() {
+        sources = emptyList()
+        sourceIdx = 0
+        audioOrdinal = -1
+        subOrdinal = -1
+        userPickedSource = false
+        userPickedAudio = false
+        userPickedSub = false
+        probedSourceIds.clear()
+    }
+
+    private fun bindHeader(it: BaseItem) {
+        val poster = App.repo.server.posterUrl(it, App.detailPosterHeightPx)
+        if (poster != null) {
+            ivPoster.load(poster) { crossfade(false) }
+        }
+
+        tvTitle.text = it.displayName
+        val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
+        tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
+        tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
+
+        refreshPlayButtons(it)
+    }
+
+    private fun adopt(ep: BaseItem) {
+        if (item?.id == ep.id) return
+        resetMediaState()
+        item = ep
+        bindHeader(ep)
+        episodeAdapter.setCurrent(ep.id)
+        scrollRowTo(ep.id)
+    }
+
+    private fun scrollRowTo(id: String) {
+        val idx = episodeAdapter.indexOfId(id)
+        if (idx < 0) return
+        rvEpisodes.post {
+            (rvEpisodes.layoutManager as? LinearLayoutManager)
+                ?.scrollToPositionWithOffset((idx - 1).coerceAtLeast(0), 0)
+        }
     }
 
     private fun probeMissingSources(entry: BaseItem, onMerged: () -> Unit) {
@@ -569,23 +611,20 @@ class DetailActivity : Activity() {
     private fun applyEpisodes(list: List<BaseItem>, currentId: String) {
         tvEpisodeLabel.text = "选集　共${list.size}集"
         episodeAdapter.submit(list, currentId)
-        val idx = episodeAdapter.indexOfId(currentId)
-        if (idx < 0) return
-        rvEpisodes.post {
-            (rvEpisodes.layoutManager as? LinearLayoutManager)
-                ?.scrollToPositionWithOffset((idx - 1).coerceAtLeast(0), 0)
-        }
+        scrollRowTo(currentId)
     }
 
-    private fun openEpisode(ep: BaseItem) {
-        val total = ep.runTimeTicks ?: 0L
-        val pos = resumePositionMs(
-            serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
-            localTicks = App.repo.localPosition(ep.id),
-            totalTicks = total,
-        )
-        playedSinceResume = true
-        lastPlayedId = ep.id
+    private fun openEpisode(ep: BaseItem, fromStart: Boolean = false) {
+        val pos = if (fromStart) {
+            0L
+        } else {
+            resumePositionMs(
+                serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
+                localTicks = App.repo.localPosition(ep.id),
+                totalTicks = ep.runTimeTicks ?: 0L,
+            )
+        }
+        adopt(ep)
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
@@ -595,6 +634,52 @@ class DetailActivity : Activity() {
                 seriesId = ep.seriesId,
             )
         )
+    }
+
+    private fun onEpisodePicked(ep: BaseItem) {
+        val pos = resumePositionMs(
+            serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
+            localTicks = App.repo.localPosition(ep.id),
+            totalTicks = ep.runTimeTicks ?: 0L,
+        )
+        if (pos > RESTART_MIN_MS) askResumeOrRestart(ep, pos) else openEpisode(ep)
+    }
+
+    private fun askResumeOrRestart(ep: BaseItem, pos: Long) {
+        val view = layoutInflater.inflate(R.layout.dialog_episode_action, null)
+        view.findViewById<TextView>(R.id.tvActionTitle).text = ep.displayName
+
+        val total = ep.runTimeTicks?.ticksToMs() ?: 0L
+        view.findViewById<TextView>(R.id.tvActionMeta).text = if (total > 0L) {
+            "已看 ${formatDuration(pos)} / ${formatDuration(total)}"
+        } else {
+            "已看 ${formatDuration(pos)}"
+        }
+
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.65f)
+            setLayout(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        val resume = view.findViewById<TextView>(R.id.btnResume)
+        val restart = view.findViewById<TextView>(R.id.btnRestartAction)
+        resume.tvFocusScale(1.04f)
+        restart.tvFocusScale(1.04f)
+        resume.setOnClickListener {
+            dialog.dismiss()
+            openEpisode(ep)
+        }
+        restart.setOnClickListener {
+            dialog.dismiss()
+            openEpisode(ep, fromStart = true)
+        }
+
+        dialog.show()
+        resume.requestFocus()
     }
 
     private fun play(fromStart: Boolean = false) {
@@ -608,8 +693,6 @@ class DetailActivity : Activity() {
             else -> pos
         }
 
-        playedSinceResume = true
-        lastPlayedId = it.id
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
