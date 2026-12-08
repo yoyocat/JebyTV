@@ -11,11 +11,8 @@
     </item>
     <item android:state_activated="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/bg_card" />
+            <solid android:color="#33FFD24A" />
             <corners android:radius="10dp" />
-            <stroke
-                android:width="2dp"
-                android:color="#80FFD24A" />
         </shape>
     </item>
     <item>
