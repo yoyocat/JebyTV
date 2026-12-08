@@ -9,7 +9,7 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="48dp">
+        android:padding="36dp">
 
         <ImageView
             android:id="@+id/ivPoster"
@@ -27,8 +27,8 @@
             android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingLeft="40dp"
-            android:paddingTop="24dp"
-            android:paddingBottom="24dp">
+            android:paddingTop="16dp"
+            android:paddingBottom="16dp">
 
             <TextView
                 android:id="@+id/tvTitle"
@@ -37,13 +37,13 @@
                 android:ellipsize="end"
                 android:maxLines="2"
                 android:textColor="@color/text_primary"
-                android:textSize="38sp" />
+                android:textSize="34sp" />
 
             <TextView
                 android:id="@+id/tvMeta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingTop="10dp"
+                android:paddingTop="8dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="20sp" />
 
@@ -54,26 +54,48 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:lineSpacingExtra="6dp"
-                android:maxLines="6"
-                android:paddingTop="18dp"
+                android:maxLines="3"
+                android:paddingTop="14dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="19sp" />
 
-            <TextView
-                android:id="@+id/btnPlay"
-                android:layout_width="wrap_content"
-                android:layout_height="56dp"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:background="@drawable/btn_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:minWidth="200dp"
-                android:paddingLeft="32dp"
-                android:paddingRight="32dp"
-                android:text="播放"
-                android:textColor="@color/btn_text"
-                android:textSize="22sp" />
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnPlay"
+                    android:layout_width="wrap_content"
+                    android:layout_height="56dp"
+                    android:background="@drawable/btn_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minWidth="200dp"
+                    android:paddingLeft="32dp"
+                    android:paddingRight="32dp"
+                    android:text="播放"
+                    android:textColor="@color/btn_text"
+                    android:textSize="22sp" />
+
+                <TextView
+                    android:id="@+id/btnRestart"
+                    android:layout_width="wrap_content"
+                    android:layout_height="56dp"
+                    android:layout_marginLeft="14dp"
+                    android:background="@drawable/btn_bg"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingLeft="28dp"
+                    android:paddingRight="28dp"
+                    android:text="从头播放"
+                    android:textColor="@color/btn_text"
+                    android:textSize="22sp"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -97,6 +119,34 @@
                     style="@style/PickChip"
                     android:layout_marginLeft="12dp"
                     android:text="字幕" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/episodeBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvEpisodeLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="17sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvEpisodes"
+                    android:layout_width="match_parent"
+                    android:layout_height="104dp"
+                    android:layout_marginTop="6dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:paddingLeft="2dp"
+                    android:paddingTop="6dp"
+                    android:paddingRight="2dp"
+                    android:paddingBottom="6dp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

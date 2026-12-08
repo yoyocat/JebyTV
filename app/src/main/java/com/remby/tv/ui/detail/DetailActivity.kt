@@ -13,6 +13,8 @@ import android.widget.CheckedTextView
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.remby.tv.App
 import com.remby.tv.R
@@ -24,6 +26,7 @@ import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.setCardSize
@@ -52,6 +55,7 @@ class DetailActivity : Activity() {
         private const val E_RUNTIME = "runtime"
         private const val E_POSITION = "position"
         private const val PROBE_BITRATE = 20_000_000
+        private const val RESTART_MIN_MS = 30_000L
 
         fun intentFor(context: Context, item: BaseItem): Intent =
             Intent(context, DetailActivity::class.java).apply {
@@ -71,10 +75,15 @@ class DetailActivity : Activity() {
     private lateinit var tvMeta: TextView
     private lateinit var tvOverview: TextView
     private lateinit var btnPlay: TextView
+    private lateinit var btnRestart: TextView
     private lateinit var tvStatus: TextView
     private lateinit var tvPickVideo: TextView
     private lateinit var tvPickAudio: TextView
     private lateinit var tvPickSubtitle: TextView
+    private lateinit var episodeBlock: View
+    private lateinit var tvEpisodeLabel: TextView
+    private lateinit var rvEpisodes: RecyclerView
+    private lateinit var episodeAdapter: EpisodeAdapter
 
     private var item: BaseItem? = null
 
@@ -103,17 +112,28 @@ class DetailActivity : Activity() {
         tvMeta = findViewById(R.id.tvMeta)
         tvOverview = findViewById(R.id.tvOverview)
         btnPlay = findViewById(R.id.btnPlay)
+        btnRestart = findViewById(R.id.btnRestart)
         tvStatus = findViewById(R.id.tvStatus)
         tvPickVideo = findViewById(R.id.tvPickVideo)
         tvPickAudio = findViewById(R.id.tvPickAudio)
         tvPickSubtitle = findViewById(R.id.tvPickSubtitle)
+        episodeBlock = findViewById(R.id.episodeBlock)
+        tvEpisodeLabel = findViewById(R.id.tvEpisodeLabel)
+        rvEpisodes = findViewById(R.id.rvEpisodes)
 
         val scale = displayProfile().scale
         ivPoster.setCardSize(270, 405, scale)
         tvTitle.setScaledTextSize(38f, scale)
 
+        episodeAdapter = EpisodeAdapter(onClick = { ep -> openEpisode(ep) })
+        rvEpisodes.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        rvEpisodes.adapter = episodeAdapter
+        rvEpisodes.itemAnimator = null
+
         btnPlay.tvFocusScale(1.05f)
         btnPlay.setOnClickListener { play() }
+        btnRestart.tvFocusScale(1.05f)
+        btnRestart.setOnClickListener { play(fromStart = true) }
         tvPickVideo.setOnClickListener { pickSource() }
         tvPickAudio.setOnClickListener { pickAudio() }
         tvPickSubtitle.setOnClickListener { pickSubtitle() }
@@ -133,7 +153,7 @@ class DetailActivity : Activity() {
         super.onResume()
         if (!playedSinceResume) return
         playedSinceResume = false
-        item?.let { btnPlay.text = playButtonText(positionMs(it)) }
+        item?.let { refreshPlayButtons(it) }
     }
 
     override fun onDestroy() {
@@ -187,7 +207,8 @@ class DetailActivity : Activity() {
         tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
         tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
 
-        btnPlay.text = playButtonText(positionMs(it))
+        refreshPlayButtons(it)
+        loadEpisodes(it)
 
         val srcs = it.mediaSources.orEmpty()
         if (srcs.isNotEmpty()) {
@@ -495,12 +516,78 @@ class DetailActivity : Activity() {
         }
     }
 
-    private fun play() {
+    private fun refreshPlayButtons(it: BaseItem) {
+        val pos = positionMs(it)
+        btnPlay.text = playButtonText(pos)
+        if (pos > RESTART_MIN_MS) btnRestart.show() else btnRestart.hide()
+    }
+
+    private fun loadEpisodes(it: BaseItem) {
+        val seriesId = it.seriesId
+        if (!it.isEpisode || seriesId.isNullOrEmpty()) {
+            episodeBlock.hide()
+            return
+        }
+        episodeBlock.show()
+
+        App.repo.cachedEpisodes(seriesId)?.let { list ->
+            applyEpisodes(list, it.id)
+            return
+        }
+
+        tvEpisodeLabel.text = "选集"
+        scope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching { App.repo.episodes(seriesId) }.getOrDefault(emptyList())
+            }
+            if (list.isEmpty()) {
+                episodeBlock.hide()
+                return@launch
+            }
+            applyEpisodes(list, it.id)
+        }
+    }
+
+    private fun applyEpisodes(list: List<BaseItem>, currentId: String) {
+        tvEpisodeLabel.text = "选集　共${list.size}集"
+        episodeAdapter.submit(list, currentId)
+        val idx = episodeAdapter.indexOfId(currentId)
+        if (idx < 0) return
+        rvEpisodes.post {
+            (rvEpisodes.layoutManager as? LinearLayoutManager)
+                ?.scrollToPositionWithOffset((idx - 1).coerceAtLeast(0), 0)
+        }
+    }
+
+    private fun openEpisode(ep: BaseItem) {
+        val total = ep.runTimeTicks ?: 0L
+        val pos = resumePositionMs(
+            serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
+            localTicks = App.repo.localPosition(ep.id),
+            totalTicks = total,
+        )
+        playedSinceResume = true
+        startActivity(
+            PlayerActivity.intentFor(
+                context = this,
+                itemId = ep.id,
+                title = ep.displayName,
+                startMs = pos,
+                seriesId = ep.seriesId,
+            )
+        )
+    }
+
+    private fun play(fromStart: Boolean = false) {
         val it = item ?: return
         val pos = positionMs(it)
         val total = it.runTimeTicks?.ticksToMs() ?: 0L
 
-        val start = if (total > 0L && pos >= total - 60_000L) 0L else pos
+        val start = when {
+            fromStart -> 0L
+            total > 0L && pos >= total - 60_000L -> 0L
+            else -> pos
+        }
 
         playedSinceResume = true
         startActivity(
@@ -516,6 +603,7 @@ class DetailActivity : Activity() {
                     subOrdinal < 0 -> PlayerActivity.SUB_OFF
                     else -> subOrdinal
                 },
+                seriesId = it.seriesId,
             )
         )
     }

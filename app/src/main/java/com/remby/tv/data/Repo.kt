@@ -19,6 +19,8 @@ class Repo(private val session: Session) {
         const val TAG = "JebyTV"
         const val LOCAL_TRUST_MS = 30_000L
         const val ITEM_CACHE_MAX = 8
+        const val EPISODE_LIMIT = 500
+        const val EPISODE_CACHE_MAX = 3
     }
 
     @Volatile
@@ -162,6 +164,32 @@ class Repo(private val session: Session) {
     }
 
     private val itemCache = ConcurrentHashMap<String, BaseItem>()
+
+    private val episodeCache = ConcurrentHashMap<String, List<BaseItem>>()
+
+    fun cachedEpisodes(seriesId: String?): List<BaseItem>? {
+        if (seriesId.isNullOrEmpty()) return null
+        return episodeCache[seriesId]
+    }
+
+    suspend fun episodes(seriesId: String?): List<BaseItem> {
+        if (seriesId.isNullOrEmpty()) return emptyList()
+        episodeCache[seriesId]?.let { return it }
+        val uid = session.userId ?: return emptyList()
+        val list = server.items(
+            userId = uid,
+            parentId = seriesId,
+            includeTypes = "Episode",
+            recursive = true,
+            sortBy = "ParentIndexNumber,IndexNumber",
+            limit = EPISODE_LIMIT,
+        ).items.filter { it.isEpisode }
+        if (list.isNotEmpty()) {
+            if (episodeCache.size >= EPISODE_CACHE_MAX) episodeCache.clear()
+            episodeCache[seriesId] = list
+        }
+        return list
+    }
 
     fun cachedItem(itemId: String): BaseItem? = itemCache[itemId]
 

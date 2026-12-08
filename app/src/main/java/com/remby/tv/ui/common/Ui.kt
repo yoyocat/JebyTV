@@ -68,7 +68,7 @@ fun Context.toast(msg: String) {
     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
 
-fun View.tvFocusScale(scale: Float = 1.06f) {
+fun View.tvFocusScale(scale: Float = 1.06f, onFocus: (Boolean) -> Unit = {}) {
     val profile = App.runtimeProfile
     val effectiveScale = profile.focusScale(scale)
     val duration = profile.focusDurationMs
@@ -80,6 +80,7 @@ fun View.tvFocusScale(scale: Float = 1.06f) {
             .setDuration(duration)
             .start()
         v.setSelected(hasFocus)
+        onFocus(hasFocus)
     }
 }
 

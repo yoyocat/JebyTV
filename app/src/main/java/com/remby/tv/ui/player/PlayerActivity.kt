@@ -74,6 +74,7 @@ class PlayerActivity : Activity() {
         private const val E_SOURCE = "media_source_id"
         private const val E_AUDIO = "audio_ordinal"
         private const val E_SUB = "subtitle_ordinal"
+        private const val E_SERIES = "series_id"
 
         const val TRACK_AUTO = -1
 
@@ -128,6 +129,7 @@ class PlayerActivity : Activity() {
             mediaSourceId: String? = null,
             audioOrdinal: Int = TRACK_AUTO,
             subtitleOrdinal: Int = TRACK_AUTO,
+            seriesId: String? = null,
         ): Intent =
             Intent(context, PlayerActivity::class.java).apply {
                 putExtra(E_ID, itemId)
@@ -136,6 +138,7 @@ class PlayerActivity : Activity() {
                 putExtra(E_SOURCE, mediaSourceId)
                 putExtra(E_AUDIO, audioOrdinal)
                 putExtra(E_SUB, subtitleOrdinal)
+                putExtra(E_SERIES, seriesId)
             }
     }
 
@@ -174,6 +177,8 @@ class PlayerActivity : Activity() {
     private var startMs: Long = 0L
 
     private var wantSourceId: String? = null
+
+    private var seriesId: String = ""
 
     private var wantAudio: Int = TRACK_AUTO
     private var wantSub: Int = TRACK_AUTO
@@ -308,6 +313,7 @@ class PlayerActivity : Activity() {
         wantSourceId = intent?.getStringExtra(E_SOURCE)
         wantAudio = intent?.getIntExtra(E_AUDIO, TRACK_AUTO) ?: TRACK_AUTO
         wantSub = intent?.getIntExtra(E_SUB, TRACK_AUTO) ?: TRACK_AUTO
+        seriesId = intent?.getStringExtra(E_SERIES).orEmpty()
     }
 
     override fun onPause() {
