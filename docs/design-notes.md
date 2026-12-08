@@ -186,8 +186,9 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 | 控制条显示 + 进度条聚焦 | ← → | 只移动指示器，不发请求 |
 | | OK | 确认跳转 |
 | | 返回 | 取消这次调整，指示器弹回原位 |
-| | ↓ | 切到暂停按钮 |
-| 控制条显示 + 按钮聚焦 | OK | 暂停 / 继续 |
+| | ↓ | 切到剧集行（没有剧集就留在进度条） |
+| 控制条显示 + 剧集卡聚焦 | ← → | 在剧集行里移动焦点，**不 seek** |
+| | OK | 切到那一集 |
 | | ↑ | 回到进度条 |
 | | 返回 | 收起控制条 |
 
@@ -202,6 +203,14 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 进度条刻度上限 10 万，必须和 layout 里的 `android:max` 一致。原来是 1000：2 小时的片子一格约 7 秒，按一次 10 秒有时候只走一格、甚至因取整纹丝不动 —— 老人看到的就是"按了没反应"。
 
 不要用 ◀ ▶ ← → 这类符号：电视的默认字体里没有，会渲染成豆腐块。
+
+**控制条里原来那颗居中的"暂停/播放"按钮删了。** 它不是唯一入口：控制条隐藏时 OK 就是暂停，`MEDIA_PLAY_PAUSE` 也是暂停，那颗按钮只是在重复。一部电视剧连着看，用户十次弹出控制条里九次是为了换集，为了那一颗按钮占掉半屏底边不划算。位置让给剧集行，暂停的手感一点没丢。
+
+**← → 必须显式交还给 `super`。** `dispatchKeyEvent` 是全局拦左右键做 seek 的，焦点落在剧集行里时不放行，列表就没法左右移动 —— 表现为"按右键画面跳了 10 秒，焦点纹丝不动"。判据是 `rvEpisodes.hasFocus()`，不是 `controlsVisible`：进度条聚焦时左右键仍然要 seek。
+
+**剧集行聚焦时不能自动收起。** `autoHide` 一进就查 `rvEpisodes.hasFocus()`，命中就 `resetAutoHide()` 重新计时。选集是个需要来回比对的活（看集名、看看到哪了），15 秒自动收起等于逼用户重按一次下键。
+
+**`findViewHolderForAdapterPosition` 刚滚完可能返回 null。** `scrollToPositionWithOffset` 只是提交了滚动意图，布局还没跑。`focusEpisodeAt` 带 2 次重试，拿不到 holder 就退到 `getChildAt(0)`，两个都失败就再 `post` 一轮。
 
 ### 1.8 音轨 / 字幕自动
 
@@ -304,6 +313,34 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 真要补这个洞，正确的做法不是网络心跳，是本地落盘：`applyLocalProgress` 现在只改内存里的 `homeCache`，如果改成写 SharedPreferences，下次进详情页时发现本地记录比服务端的 `PlaybackPositionTicks` 新，就用本地的。这条没做，记在这里备选。
 
 服务端面板上的"正在播放"位置会一直停在起播点，直到暂停或退出才更新。用的人不看面板，可以接受。
+
+### 1.14 进度条要显示缓冲带
+
+`SeekBar` 天生有 `secondaryProgress`，对应 `layer-list` 里的 `@android:id/secondaryProgress`。填 `player.bufferedPosition` 就能看到"已经拿到手的部分"，不用自己画。
+
+两个位置都要填：`uiTicker`（播放中）和 `restoreLivePosition`（跳转落定后）。只填 ticker 的话，跳转后那一瞬间缓冲带会停在旧位置，看起来像是缓存丢了。
+
+**颜色必须是半透明白，不能是实心灰。** 原来写的 `#FF5A5A5A` 跟底下的 `@color/track` 亮度接近，在电视的深色遮罩上几乎看不出边界 —— 用户问"缓冲阴影呢"，其实它一直在，只是看不见。改成 `#59FFFFFF`：压在轨道上够亮，压在黄色已播段下面又被 `progress` 层盖住，不打架。
+
+层级顺序不能改：`background` → `secondaryProgress` → `progress`。已播段画在缓冲带上面，否则播过的部分会被白色糊掉。
+
+`secondaryProgress` 小于 `progress` 时系统直接不画，不用自己判断。
+
+### 1.15 详情页：从头播放 + 选集
+
+**"从头播放"只在有进度的时候出现**，阈值 `RESTART_MIN_MS = 30_000`。播了两分钟就有意义，播了 5 秒按了跟没按一样，还占掉一个焦点位。判据用 `positionMs(it)`，服务端 ticks 和本地记录取大的那个。
+
+按钮文案不叫"重新播放"：那颗按钮是"从 0 开始"，不是"再放一遍"。
+
+**选集列表的数据源是 `Repo.episodes(seriesId)`**，请求 `ParentId=<seriesId>&IncludeItemTypes=Episode&Recursive=true&SortBy=ParentIndexNumber,IndexNumber`。排序写在请求里，不在客户端排 —— 服务端知道 `ParentIndexNumber` 和 `IndexNumber` 的真实顺序，客户端拿到手的是已经排好的，跨季的剧集也不会错位。
+
+结果进 `episodeCache`（进程级 `ConcurrentHashMap`），详情页和播放器共用同一份。详情页点进播放器、播放器里再选集，都不会重复请求。上限 `EPISODE_LIMIT = 500`，够覆盖任何一部剧。
+
+**播放器里换集走 `startActivity` 到同一个 `PlayerActivity`**，靠 manifest 的 `launchMode="singleTask"` 落到 `onNewIntent`，不是新开一个 Activity 叠上去。叠上去的后果是按返回会回到上一集的播放器，用户以为"退出没退干净"。
+
+换集前要 `reportStopped()`：告诉服务端这一集看到哪了，然后 `onPause` 里的 `rememberPosition` 再落一次本地。顺序不能反，`onNewIntent` 里 `itemId` 就变了。
+
+**换集时新集的起点用 `resumePositionMs` 算**，和从详情页点进去走同一套逻辑：服务端 ticks、本地记录、接近片尾就回 0。不能因为"是选集"就一律从 0 开始，用户跳出去看别的剧再回来，接着看才对。
 
 ---
 
