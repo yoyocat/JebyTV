@@ -344,11 +344,35 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 **换集时新集的起点用 `resumePositionMs` 算**，和从详情页点进去走同一套逻辑：服务端 ticks、本地记录、接近片尾就回 0。不能因为"是选集"就一律从 0 开始，用户跳出去看别的剧再回来，接着看才对。
 
-**详情页要跟着刚看过的那一集走。** 第一版在剧集行里选了第 5 集，看完返回，页面还认为自己停在第 3 集 —— 标题、海报、「继续播放 00:12」、行里的高亮全是指向第 3 集的。用户看到的是"我刚才那一集没了"。
+**详情页要跟着刚看过的那一集走，而这台电视不允许页面"活着"。** 第一版在剧集行里选了第 5 集，看完返回，页面还认为自己停在第 3 集 —— 标题、海报、「继续播放 00:12」、行里的高亮全是指向第 3 集的。用户看到的是"我刚才那一集没了"。
 
-修法不是只挪一下高亮，是 `onResume` 发现 `lastPlayedId != item.id` 就重新 `refresh()` 一次：服务端返回的那条完整条目带着自己的 `mediaSources`，标题、海报、简介、选源、按钮、行高亮一次全部对上。**只挪高亮是不够的**：`play()` 会把 `currentSource()?.id` 一起带进播放器，而这个 id 属于旧那一集，服务端要么拒绝要么放错片子。
+前两版修法都错了，因为都假设详情页在播放器背后活着：先在 `onResume` 里比 `lastPlayedId`，后来又加了个 `launchedPlayer` 标志。`adb logcat -b events` 里的事实是：
 
-`bind()` 里因此加了一条：条目 id 变了就先清掉 `sources`、`sourceIdx`、音轨/字幕的选择和 `probedSourceIds`。原来的代码只在 `srcs` 非空时覆盖 `sources`，同一个页面连续 bind 两条不同条目时会留下上一条的源 —— 以前 `refresh` 只会 bind 同一个 id，所以没暴露出来。
+```
+am_create_activity   PlayerActivity
+am_pause_activity    DetailActivity
+am_destroy_activity  DetailActivity, always-finish   ← 播放器起来 0.5 秒后
+...
+am_restart_activity  DetailActivity                  ← 返回时重新 onCreate
+```
+
+**这台机器只要 Activity 不可见就销毁它**，打开详情页时 `HomeActivity` 也是同样被销毁的。所以返回时详情页是拿**最初那条 intent** 重建的：`item` 回到进来时那一集，页面字段、适配器、`sources` 全部归零，`onResume` 里那些比较一个都不会命中。这不是时序问题，是**页面级的局部状态根本不存在**。
+
+现在的模型是"一个键一个值，写在入口"：
+
+- `Repo.detailEpisode` 是唯一的"这一页在看第几集"。键是 `seriesId ?: id`，电影走同一条路。
+- **四个入口都写**：`DetailActivity.intentFor`（从首页点进来）、`play()`（播放按钮）、`openEpisode()`（选集）、`PlayerActivity.switchEpisode()`（播放器里换集）。每个入口都是"用户此刻的选择"，所以不存在泄漏 —— 从首页点第 1 集，intent 里就把它写成第 1 集。
+- 页面只在两处读：`startItem()` 决定 `onCreate` 拿哪条渲染，`resolveCurrent()` 在 `bind` / `applyEpisodes` / `onResume` 里把页面切到那个 id。
+
+试过的两种错误模型记在这里，别再走回去：**`lastPlayedId`** 是"上一集播过什么"，跨页面不清，新开第 1 集的页面会被它带到第 6 集；**一次性的 pending 标记（取一次就清）** 会在适配器还没数据、或首页 `onResume` 兜底清理时被吃掉，然后无声无息地失效。map 不会丢，也不需要"消费"。
+
+`E_SERIES` 必须进 intent：`itemFromIntent()` 造的那条合成条目要能自称 `type = "Episode"` 并带上 `seriesId`，否则第一帧 `isEpisode` 为 false，选集行不加载、`resolveCurrent()` 无从判断。有了这个 extra，缓存命中时 `startItem()` 直接画出正确那一集，不会先闪一下旧集。
+
+`bind()` 里保留了"条目 id 变了就先清 `sources` / `sourceIdx` / 音轨字幕 / `probedSourceIds`"，并且 `resolveCurrent()` 切换之后必须 `return`：不返回的话外层这次 `bind` 会继续把**旧那一集**的 `mediaSources` 填进去，`play()` 拿着它进播放器，服务端要么拒绝要么放错片子。
+
+**选集那一刻不要 `adopt()`。** 早先 `openEpisode()` 里先 `adopt(ep)` 再 `startActivity`，本意是"万一页面活着也能立刻对上"。实际效果是播放器起来前那 200~400ms 里，详情页标题和海报闪一下变成新那一集 —— 用户看到的是"点一下，页面抖了一下，然后才播"。既然页面每次都会被销毁重建、重建时由 `startItem()` 直接画出正确那一集，这次 `adopt` 只剩闪烁。
+
+**标题不要重复集号。** 服务端给剧集的 `Name` 经常就是"第 1 集"（数字两边还带空格），而集号标签拼出来是"第1集"，直接 `contains` 判不中，于是详情页标题变成"第1集 · 第 1 集"。`episodeNameSuffix()` 把两边空白全部抹掉再比：完全相等就当没有名字，只显示集号；名字里已经含集号就原样用；否则才拼成"第1集 · 名字"。剧集卡第二行也用这个函数，冗余时直接 `hide()`，不再一张卡上写两遍集号。
 
 ---
 
