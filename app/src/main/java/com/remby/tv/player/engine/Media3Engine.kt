@@ -35,6 +35,7 @@ data class Media3Config(
     val bufferMinMs: Int,
     val bufferMaxMs: Int,
     val backBufferMs: Int,
+    val targetBufferBytes: Int,
     val token: String?,
 )
 
@@ -110,7 +111,8 @@ class Media3Engine(
             Log.i(
                 TAG,
                 "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms " +
-                    "back=${config.backBufferMs}ms soft=${config.softwareOnly}",
+                    "back=${config.backBufferMs}ms cap=${config.targetBufferBytes / 1024 / 1024}MB " +
+                    "soft=${config.softwareOnly}",
             )
 
             val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
@@ -134,6 +136,7 @@ class Media3Engine(
                             5_000,
                         )
                         .setBackBuffer(config.backBufferMs, true)
+                        .setTargetBufferBytes(config.targetBufferBytes)
                         .build()
                 )
                 .setSeekParameters(SeekParameters.CLOSEST_SYNC)

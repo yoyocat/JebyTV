@@ -449,10 +449,11 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
+        val budget = App.bufferBudgetBytes
         val buffer = BufferPlan.plan(
             src.bitrate,
             App.runtimeProfile,
-            App.bufferBudgetBytes,
+            budget,
             rebufferSeen,
         )
         val config = Media3Config(
@@ -464,6 +465,7 @@ class PlayerActivity : Activity() {
             bufferMinMs = buffer.minMs,
             bufferMaxMs = buffer.maxMs,
             backBufferMs = buffer.backMs,
+            targetBufferBytes = budget,
             token = App.session.token,
         )
         val newEngine = Media3Engine(this, config)
