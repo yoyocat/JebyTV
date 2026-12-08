@@ -102,11 +102,26 @@ budget = min(totalMem / 8, largeHeap / 3)
 
 第二项是这轮新加的。原来只用 `totalMem/8` 再 `coerceIn(64, 256)`，那个写法**只会放大、不会收缩**：这台电视算出来 203MB，而 LITE 档设计上只有 128MB，公式把上限抬高了。
 
-堆那一项有两个坑。一是 `getMemoryClass()` 永远只报默认档（这台 128MB），开了 `largeHeap` 之后真正的上限是 `getLargeMemoryClass()`（512MB）。二是 `getLargeMemoryClass()` 返回的是平台的 `dalvik.vm.heapsize`，**跟本进程有没有被授予无关** —— manifest 里没写 `largeHeap` 的进程照样读得到 512，实际却只有 128，拿它算预算会当场 OOM。所以要先看 `ApplicationInfo.FLAG_LARGE_HEAP` 确认授权，再决定取哪个值，这就是 `DeviceCapabilities.heapLimitMb`；`bufferBudgetBytes()` 收的也是这个已判定的值，不是原始的 large class。
+堆那一项有两个坑。一是 `getMemoryClass()` 永远只报默认档（这台 128MB），开了 `largeHeap` 之后平台的天花板是 `getLargeMemoryClass()`（512MB）。二是 `getLargeMemoryClass()` 返回的是平台的 `dalvik.vm.heapsize`，**跟本进程实际拿到多少无关** —— manifest 里没写 `largeHeap` 的进程照样读得到 512，实际却只有 128，拿它算预算会当场 OOM。廉价电视的 ROM 里还有不认这个 flag 的：我们申请了 512，它照样只给 128。这种机器上按 170MB 布缓冲会直接撞穿 —— `DefaultAllocator` 在加载线程里抛的 `OutOfMemoryError` 是 `Error` 不是 `Exception`，ExoPlayer 不会接，整个进程会死。
 
 下限同时从 64MB 降到 32MB：否则 128MB 堆的设备会被 42.7MB 抬到 64MB，占掉一半堆，堆那一项等于白算。
 
-`totalMemMb` 和 `heapLimitMb` 都在 `App.onCreate` 探测一次（一次 Binder 调用，不值得持久化 —— 物理内存不会变，持久化只会在系统升级后失真）；都取不到才退回档位默认值。
+真实上限只能问 VM 自己：`Runtime.getRuntime().maxMemory()` 报的是**本进程**的堆上限，不是平台属性。用一个 `app_process` 起的、没有 largeHeap 授权的进程打印它，再按 4MB 一块往上吃：
+
+```
+max=128MB total=16MB free=15MB
+OOM at 124MB
+```
+
+它报 128MB，吃到 124MB 就抛 OOM，而不是长到平台的 512MB。反过来，我们的进程（manifest 有 `largeHeap`）GC 日志里堆容量长到过 135MB，说明它拿到的确实是 512。所以判定是：
+
+```
+heapLimitMb = min(getLargeMemoryClass(), Runtime.maxMemory())
+```
+
+用不着再去看 `FLAG_LARGE_HEAP`：manifest 里真漏了 `largeHeap`，`maxMemory()` 自己就掉回 128 —— flag 只是把同一件事重复表述一遍，而且是个永远为 true、谁也不敢删的分支。ROM 认账时两者都是 512；不认账时 `maxMemory()` 报 128，预算退回 `128/3 = 42MB`。这条判定免费，不需要真的分配内存去试探；`maxMemory()` 取不到才退回默认档。
+
+预算现在也真的落到 allocator 上了：`DefaultLoadControl` 的 `targetBufferBytes` 默认是 200MB，早先只拿预算去推秒数，字节上限根本没人管；现在按预算显式设，字节和秒数两道闸门一起生效。
 
 这台电视的取值：`min(1628/8, 512/3)` = **170MB**。
 

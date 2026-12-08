@@ -85,11 +85,11 @@ class RuntimeProfileTest {
     }
 
     @Test
-    fun `heap limit follows the largeHeap grant`() {
-        val granted = DeviceCapabilities(23, false, 128, 1628, 512, largeHeapEnabled = true)
+    fun `heap limit follows what the vm actually grants`() {
+        val granted = DeviceCapabilities(23, false, 128, 1628, 512, runtimeMaxMb = 512)
         assertEquals(512, granted.heapLimitMb)
 
-        val denied = DeviceCapabilities(23, false, 128, 1628, 512, largeHeapEnabled = false)
+        val denied = DeviceCapabilities(23, false, 128, 1628, 512, runtimeMaxMb = 128)
         assertEquals(128, denied.heapLimitMb)
         assertEquals(42, RuntimeProfile.LITE.bufferBudgetBytes(1628, denied.heapLimitMb) / 1024 / 1024)
     }
