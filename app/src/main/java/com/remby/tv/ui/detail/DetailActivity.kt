@@ -39,8 +39,9 @@ import com.remby.tv.ui.common.setScaledTextSize
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.player.PlayerActivity
-import com.remby.tv.util.playButtonText
+import com.remby.tv.util.episodeTitle
 import com.remby.tv.util.formatDuration
+import com.remby.tv.util.playButtonText
 import com.remby.tv.util.resumePositionMs
 import com.remby.tv.util.ticksToMs
 import kotlinx.coroutines.CoroutineScope
@@ -105,6 +106,8 @@ class DetailActivity : Activity() {
     private var userPickedAudio = false
     private var userPickedSub = false
 
+    private var launchedPlayer = false
+
     private val probedSourceIds = HashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,21 +158,18 @@ class DetailActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        syncToPlayedEpisode()
+        if (launchedPlayer) {
+            launchedPlayer = false
+            syncToPlayedEpisode()
+        }
         syncRowProgress()
-    }
-
-    private fun syncRowProgress() {
-        val sid = item?.seriesId ?: return
-        val list = App.repo.cachedEpisodes(sid) ?: return
-        episodeAdapter.applyProgress(list)
     }
 
     private fun syncToPlayedEpisode() {
         val it = item ?: return
         val played = App.repo.lastPlayedId
         if (played.isEmpty() || played == it.id) {
-            if (sources.isEmpty()) refresh(it.id) else refreshPlayButtons(it)
+            refreshPlayButtons(it)
             return
         }
         val idx = episodeAdapter.indexOfId(played)
@@ -180,6 +180,13 @@ class DetailActivity : Activity() {
         val ep = episodeAdapter.itemAt(idx) ?: return
         adopt(ep)
         refresh(played)
+    }
+
+    private fun syncRowProgress() {
+        val played = App.repo.lastPlayedId
+        if (played.isEmpty()) return
+        val ticks = App.repo.localPosition(played) ?: return
+        episodeAdapter.applyPosition(played, ticks)
     }
 
     override fun onDestroy() {
@@ -261,7 +268,7 @@ class DetailActivity : Activity() {
             ivPoster.load(poster) { crossfade(false) }
         }
 
-        tvTitle.text = it.displayName
+        tvTitle.text = episodeTitle(it)
         val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
         tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
         tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
@@ -625,11 +632,13 @@ class DetailActivity : Activity() {
             )
         }
         adopt(ep)
+        refresh(ep.id)
+        launchedPlayer = true
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
                 itemId = ep.id,
-                title = ep.displayName,
+                title = episodeTitle(ep),
                 startMs = pos,
                 seriesId = ep.seriesId,
             )
@@ -693,11 +702,12 @@ class DetailActivity : Activity() {
             else -> pos
         }
 
+        launchedPlayer = true
         startActivity(
             PlayerActivity.intentFor(
                 context = this,
                 itemId = it.id,
-                title = it.displayName,
+                title = episodeTitle(it),
                 startMs = start,
                 mediaSourceId = currentSource()?.id,
                 audioOrdinal = if (userPickedAudio) audioOrdinal else PlayerActivity.TRACK_AUTO,

@@ -53,6 +53,7 @@ import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
+import com.remby.tv.util.episodeTitle
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
 import com.remby.tv.util.resumePositionMs
@@ -993,7 +994,7 @@ class PlayerActivity : Activity() {
             localTicks = App.repo.localPosition(ep.id),
             totalTicks = ep.runTimeTicks ?: 0L,
         )
-        startActivity(intentFor(this, ep.id, ep.displayName, pos, seriesId = ep.seriesId))
+        startActivity(intentFor(this, ep.id, episodeTitle(ep), pos, seriesId = ep.seriesId))
     }
 
     private fun reportStart() {

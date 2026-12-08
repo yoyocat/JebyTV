@@ -8,6 +8,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.UserData
+import com.remby.tv.util.episodeNumberLabel
 
 class EpisodeAdapter(
     private val onClick: (BaseItem) -> Unit,
@@ -40,14 +42,15 @@ class EpisodeAdapter(
         indexOfId(id).takeIf { it >= 0 }?.let { notifyItemChanged(it) }
     }
 
-    fun applyProgress(list: List<BaseItem>) {
-        val byId = list.associateBy { it.id }
-        for (i in data.indices) {
-            val fresh = byId[data[i].id] ?: continue
-            if (fresh.userData?.playbackPositionTicks == data[i].userData?.playbackPositionTicks) continue
-            data[i] = fresh
-            notifyItemChanged(i)
-        }
+    fun applyPosition(id: String, ticks: Long) {
+        val i = indexOfId(id)
+        if (i < 0) return
+        val old = data[i]
+        if (old.userData?.playbackPositionTicks == ticks) return
+        data[i] = old.copy(
+            userData = (old.userData ?: UserData()).copy(playbackPositionTicks = ticks),
+        )
+        notifyItemChanged(i)
     }
 
     fun indexOfId(id: String?): Int {
@@ -96,7 +99,6 @@ class EpisodeAdapter(
                 itemView.context.getColor(if (current) R.color.accent else R.color.text_secondary),
             )
             tvName.text = item.name.takeIf { it.isNotBlank() } ?: numberLabel(item)
-
             val pos = item.userData?.playbackPositionTicks ?: 0L
             val total = item.runTimeTicks ?: 0L
             if (pos > 0L && total > 0L) {
@@ -109,14 +111,7 @@ class EpisodeAdapter(
             itemView.setOnClickListener { onClick(item) }
         }
 
-        private fun numberLabel(item: BaseItem): String {
-            val ep = item.indexNumber
-            val season = item.parentIndexNumber ?: 0
-            return when {
-                ep == null -> "第 ? 集"
-                season > 1 -> "第${season}季 第${ep}集"
-                else -> "第${ep}集"
-            }
-        }
+        private fun numberLabel(item: BaseItem): String =
+            episodeNumberLabel(item).ifEmpty { "第 ? 集" }
     }
 }
