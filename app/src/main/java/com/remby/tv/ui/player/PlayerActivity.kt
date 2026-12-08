@@ -989,6 +989,7 @@ class PlayerActivity : Activity() {
                 if (dur > 0) {
                     slideAnim?.cancel()
                     seekBar.progress = progressFor(pos)
+                    seekBar.secondaryProgress = progressFor(p.bufferedPosition)
                 }
                 if (scrubActive) scrubTargetMs = pos
             }
@@ -1144,6 +1145,7 @@ class PlayerActivity : Activity() {
         if (dur > 0L) {
             slideAnim?.cancel()
             seekBar.progress = progressFor(pos)
+            seekBar.secondaryProgress = progressFor(p.bufferedPosition)
         }
     }
 
