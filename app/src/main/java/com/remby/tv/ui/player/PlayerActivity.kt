@@ -98,16 +98,12 @@ class PlayerActivity : Activity() {
 
         private const val RELEASE_WARN_MS = 350L
 
-        private const val SEEK_STEP_MS = 10_000L
-        private const val SEEK_THROTTLE_MS = 130L
         private const val REBUFFER_PANEL_MS = 400L
         private const val SEEK_PANEL_MS = 1_000L
         private const val SEEK_LOAD_TIMEOUT_MS = 8_000L
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
-        private const val HOLD_SEEK_MS = 320L
-        private const val TAP_RUN_MS = 700L
         private const val TAP_SETTLE_MS = 300L
         private const val PANEL_LINGER_MS = 1_200L
 
@@ -244,7 +240,6 @@ class PlayerActivity : Activity() {
 
     private var trackInfoApplied = false
     private var controlsVisible = false
-    private var lastSeekAt = 0L
     private var destroyed = false
 
     private var scrubActive = false
@@ -258,7 +253,6 @@ class PlayerActivity : Activity() {
     private var holdDir = 0
     private var holdStartAt = 0L
     private var holdTargetMs = -1L
-    private var lastHoldSeekAt = 0L
     private var tapCount = 0
     private var tapDir = 0
     private var tapAt = 0L
@@ -1325,7 +1319,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun gestureSeeking(): Boolean =
-        holdDir != 0 || (tapAt > 0L && SystemClock.uptimeMillis() - tapAt < TAP_RUN_MS)
+        holdDir != 0 || (tapAt > 0L && SystemClock.uptimeMillis() - tapAt < TAP_SETTLE_MS)
 
     private fun showLoading(text: String, delayMs: Long = 0L) {
         tvLoading.text = text
@@ -1393,23 +1387,6 @@ class PlayerActivity : Activity() {
         if (controlsVisible) resetAutoHide()
     }
 
-    private fun seekBy(deltaMs: Long) {
-        val p = player ?: return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastSeekAt < SEEK_THROTTLE_MS) return
-        lastSeekAt = now
-
-        val dur = p.duration
-        val target = (livePositionMs(p) + deltaMs).coerceAtLeast(0L)
-        val clamped = if (dur > 0) target.coerceAtMost(dur) else target
-        lastSeekTargetMs = clamped
-        lastSeekIssuedAt = SystemClock.uptimeMillis()
-        seekPending = true
-        p.seekTo(clamped)
-        scheduleSeekReport()
-        tvPosition.text = formatDuration(clamped)
-    }
-
     private fun accumulate(p: Player, dir: Int, step: Long): Long {
         var target = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
         target += dir * step
@@ -1420,11 +1397,7 @@ class PlayerActivity : Activity() {
         return target
     }
 
-    private val tapCommit = Runnable {
-        val target = holdTargetMs
-        if (target < 0L || target == lastSeekTargetMs) return@Runnable
-        issueHoldSeek(target, force = true)
-    }
+    private val tapCommit = Runnable { commitHoldSeek() }
 
     private fun tapStep(count: Int): Long = when {
         count >= 8 -> TAP_STEP_8
@@ -1444,13 +1417,12 @@ class PlayerActivity : Activity() {
         else -> HOLD_STEP_1
     }
 
-    private fun issueHoldSeek(target: Long, force: Boolean = false) {
+    private fun commitHoldSeek() {
         val p = player ?: return
-        val now = SystemClock.uptimeMillis()
-        if (!force && now - lastSeekAt < SEEK_THROTTLE_MS) return
-        lastSeekAt = now
+        val target = holdTargetMs
+        if (target < 0L || target == lastSeekTargetMs) return
         lastSeekTargetMs = target
-        lastSeekIssuedAt = now
+        lastSeekIssuedAt = SystemClock.uptimeMillis()
         seekPending = true
         p.seekTo(target)
         scheduleSeekReport()
@@ -1469,11 +1441,7 @@ class PlayerActivity : Activity() {
             } else {
                 val p = player
                 if (p != null) {
-                    val target = accumulate(p, dir, step)
-                    if (now - lastHoldSeekAt >= HOLD_SEEK_MS) {
-                        lastHoldSeekAt = now
-                        issueHoldSeek(target, force = true)
-                    }
+                    accumulate(p, dir, step)
                     showHoldPanel()
                 }
             }
@@ -1502,7 +1470,6 @@ class PlayerActivity : Activity() {
     private fun beginHold(dir: Int, from: Long) {
         holdDir = dir
         holdStartAt = from
-        lastHoldSeekAt = 0L
         ui.removeCallbacks(panelHide)
         ui.removeCallbacks(holdTicker)
         ui.postDelayed(holdTicker, HOLD_DELAY_MS)
@@ -1536,9 +1503,11 @@ class PlayerActivity : Activity() {
         }
 
         val down = event.action == KeyEvent.ACTION_DOWN
-        if (event.keyCode != KeyEvent.KEYCODE_DPAD_LEFT && event.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) {
-            stopHold()
-        }
+        val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+        if (!horizontal) stopHold()
 
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER,
@@ -1624,12 +1593,12 @@ class PlayerActivity : Activity() {
             }
 
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                if (down) seekBy(SEEK_STEP_MS)
+                if (down) onHorizontal(1, event.repeatCount) else endHorizontal(1)
                 return true
             }
 
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                if (down) seekBy(-SEEK_STEP_MS)
+                if (down) onHorizontal(-1, event.repeatCount) else endHorizontal(-1)
                 return true
             }
 
@@ -1663,9 +1632,8 @@ class PlayerActivity : Activity() {
         }
 
         val now = SystemClock.uptimeMillis()
-        val fresh = tapDir != dir || now - tapAt > TAP_RUN_MS
+        val fresh = tapDir != dir || now - tapAt > TAP_SETTLE_MS
         tapDir = dir
-        tapAt = now
         if (fresh) {
             tapCount = 1
             holdTargetMs = -1L
@@ -1673,6 +1641,7 @@ class PlayerActivity : Activity() {
             tapCount += 1
         }
         val step = tapStep(tapCount)
+        ui.removeCallbacks(tapCommit)
 
         if (controlsVisible) {
             if (!scrubActive) {
@@ -1690,20 +1659,22 @@ class PlayerActivity : Activity() {
         beginHold(dir, now)
         if (firstFrameSeen) hideLoading()
         if (tapCount > 1) showHoldPanel()
-        ui.removeCallbacks(tapCommit)
-        ui.postDelayed(tapCommit, TAP_SETTLE_MS)
     }
 
     private fun endHorizontal(dir: Int) {
         if (holdDir != dir) return
-        val held = SystemClock.uptimeMillis() - holdStartAt
+        val now = SystemClock.uptimeMillis()
+        val held = now - holdStartAt
         val landed = holdTargetMs
         val panelWasUp = controlsVisible
-        val tap = held < HOLD_DELAY_MS
+        tapAt = now
         stopHold(hidePanel = false)
         if (panelWasUp || landed < 0L) return
-        if (!tap) {
-            if (landed != lastSeekTargetMs) issueHoldSeek(landed, force = true)
+        ui.removeCallbacks(tapCommit)
+        if (held < HOLD_DELAY_MS) {
+            ui.postDelayed(tapCommit, TAP_SETTLE_MS)
+        } else {
+            commitHoldSeek()
             tvHoldHint.text = ""
         }
         ui.removeCallbacks(panelHide)
