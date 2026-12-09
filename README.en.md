@@ -21,14 +21,8 @@ Picking a title, a source, an audio track, a decoder: all of it happens inside t
 </p>
 
 <p align="center">
-  <a href="https://github.com/yoyocat/JebyTV/releases/latest">
-    <img src="https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="36">
-  </a>
-  <a href="https://github.com/yoyocat/JebyTV/releases">
-    <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&color=2ea44f" alt="Total downloads" height="36">
-  </a>
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/Download-APK-2EA44F?style=for-the-badge&labelColor=0F172A&logo=android&logoColor=white" alt="Download APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="Total downloads" height="36"></a>
 </p>
-<p align="center"><sub>32-bit TVs (including the Xiaomi TV 4A) take <code>armeabi-v7a</code>; 64-bit TVs take <code>arm64-v8a</code></sub></p>
 
 ---
 

@@ -21,14 +21,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yoyocat/JebyTV/releases/latest">
-    <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="36">
-  </a>
-  <a href="https://github.com/yoyocat/JebyTV/releases">
-    <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=2ea44f" alt="累计下载次数" height="36">
-  </a>
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-APK-2EA44F?style=for-the-badge&labelColor=0F172A&logo=android&logoColor=white" alt="下载 APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="累计下载次数" height="36"></a>
 </p>
-<p align="center"><sub>32 位电视（含小米电视 4A）装 <code>armeabi-v7a</code>，64 位装 <code>arm64-v8a</code></sub></p>
 
 ---
 
