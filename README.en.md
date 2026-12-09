@@ -10,7 +10,7 @@
 
 A general-purpose **Emby / Jellyfin client for Android TV**, requiring **Android 6.0 / API 23** or newer, with both 32-bit and 64-bit builds.
 
-Picking a title, a source, an audio track, a decoder: all of it happens inside the client and is automatic by default. A few presses on the remote and the film starts, elderly family members included. A modern TV gets the full feature set; constrained 1.6GB boxes such as the Xiaomi TV 4A, with no DTS hardware decoding, run it just as well.
+Picking a title, a source, an audio track, a decoder: all of it happens inside the client and is automatic by default. A few presses on the remote and the film starts, elderly family members included. It adapts to the TV it runs on: modern sets run at full power, older boxes stay smooth.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
@@ -24,23 +24,11 @@ Picking a title, a source, an audio track, a decoder: all of it happens inside t
   <a href="https://github.com/yoyocat/JebyTV/releases/latest">
     <img src="https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="36">
   </a>
+  <a href="https://github.com/yoyocat/JebyTV/releases">
+    <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&color=2ea44f" alt="Total downloads" height="36">
+  </a>
 </p>
 <p align="center"><sub>32-bit TVs (including the Xiaomi TV 4A) take <code>armeabi-v7a</code>; 64-bit TVs take <code>arm64-v8a</code></sub></p>
-
----
-
-## Key features
-
-- **Two backends**: detects Emby / Jellyfin at startup; endpoints, authentication, image parameters and direct-stream URLs are described by `ServerProfile`, and everything above depends only on the `MediaServer` interface.
-- **Phone QR input**: the login and search screens start a short-lived service on the LAN; scan the QR code with a phone to fill in credentials or a title, so nobody types with the remote. The service lives only on those screens, and the URL carries a random token.
-- **Dynamic library tabs**: tabs come from `/Users/{uid}/Views`. Libraries added or renamed on the server appear after a refresh; unused ones can be hidden in settings.
-- **Automatic source picking**: scores by codec, resolution, bit depth, audio track, bitrate, container and direct-play support; Chinese audio is preferred, and sources with unknown stream information drop straight to the bottom. Settings offer Balanced / Quality First / Speed First.
-- **Automatic decoder fallback**: hardware first (`EXTENSION_RENDERER_MODE_ON`), then FFmpeg software decoding, then the next source; no "choose a decoder" dialog at any point.
-- **Progress sync**: reports on start, pause, seek and stop instead of polling on a timer. The detail page refreshes progress on return.
-- **Large-screen layout**: 4K and 8K panels are classified by dp width, so a low-density set that reports `density=1.0` gets larger cards and recomputed column counts instead of shrinking into a corner; posters are requested at a resolution that follows screen density, so 8K does not get a blurry upscale. Interface density can be overridden in settings.
-- **Diagnosable**: playback failures are classified as network / renderer / format / audio output; Settings shows device capabilities, runtime tier, screen metrics, the active preset and recent failures.
-- **Old-TV friendly**: Auto-adjust operating parameters based on TV hardware configuration.
-- **Chinese error messages**: unauthorized device, network timeout, wrong credentials and unplayable sources all get a clear message. No black screen, no crash.
 
 ---
 
@@ -64,13 +52,28 @@ Picking a title, a source, an audio track, a decoder: all of it happens inside t
 
 ---
 
+## Key features
+
+- **Two backends**: detects Emby / Jellyfin at startup; endpoints, authentication, image parameters and direct-stream URLs are described by `ServerProfile`, and everything above depends only on the `MediaServer` interface.
+- **Phone QR input**: the login and search screens start a short-lived service on the LAN; scan the QR code with a phone to fill in credentials or a title, so nobody types with the remote. The service lives only on those screens, and the URL carries a random token.
+- **Dynamic library tabs**: tabs come from `/Users/{uid}/Views`. Libraries added or renamed on the server appear after a refresh; unused ones can be hidden in settings.
+- **Automatic source picking**: scores by codec, resolution, bit depth, audio track, bitrate, container and direct-play support; Chinese audio is preferred, and sources with unknown stream information drop straight to the bottom. Settings offer Balanced / Quality First / Speed First.
+- **Automatic decoder fallback**: hardware first (`EXTENSION_RENDERER_MODE_ON`), then FFmpeg software decoding, then the next source; no "choose a decoder" dialog at any point.
+- **Progress sync**: reports on start, pause, seek and stop instead of polling on a timer. The detail page refreshes progress on return.
+- **Large-screen layout**: 4K and 8K panels are classified by dp width, so a low-density set that reports `density=1.0` gets larger cards and recomputed column counts instead of shrinking into a corner; posters are requested at a resolution that follows screen density, so 8K does not get a blurry upscale. Interface density can be overridden in settings.
+- **Diagnosable**: playback failures are classified as network / renderer / format / audio output; Settings shows device capabilities, runtime parameters, screen metrics, the active preset and recent failures.
+- **Adaptive performance**: probes memory and decoding capability at startup and picks cache and playback parameters on its own, with no configuration profile to choose.
+- **Chinese error messages**: unauthorized device, network timeout, wrong credentials and unplayable sources all get a clear message. No black screen, no crash.
+
+---
+
 ## Architecture
 
 <p align="center">
   <img src="docs/assets/generic-architecture.svg" alt="JebyTV generic architecture" width="1000">
 </p>
 
-The **Pro tier in the diagram is a future option and has not been released**: there is one free build today, split internally into LITE / STANDARD by device capability. The Compose shell, libmpv engine, and the HDR and audio passthrough details are not part of the shipped build.
+The **Pro tier in the diagram is a future option and has not been released**: there is one free build today, and device differences are detected and adapted automatically, so there is no version for the user to pick. The Compose shell, libmpv engine, and the HDR and audio passthrough details are not part of the shipped build.
 
 The server only provides file streams. The client handles authentication, browsing, source picking, decoding and progress reporting; server differences live in `EmbyAdapter` / `JellyfinAdapter` and `ServerProfile`, not scattered through the UI code.
 
@@ -91,13 +94,12 @@ The server only provides file streams. The client handles authentication, browsi
 | Build | AGP + Gradle | 8.11.1 / 8.14.8 |
 | SDK | compile / target / min | 36 / 34 / 23 |
 | ABI | `armeabi-v7a` + `arm64-v8a` | one APK per ABI |
-| Runtime tier | LITE / STANDARD | picked from device capability |
 | Player | Media3 ExoPlayer | 1.11.1 (1.12+ requires minSdk 24) |
 | Software decoding | nextlib-media3ext | 1.11.1-0.19.0, provides DTS / TrueHD / AV1 / ASS |
 | Network | OkHttp + media3-datasource-okhttp | 4.12.0 |
 | Serialization | kotlinx-serialization-json | 1.7.3 |
 | Coroutines | kotlinx-coroutines-android | 1.8.1 |
-| Images | Coil | 2.7.0, crossfade off, memory cache capped per tier |
+| Images | Coil | 2.7.0, crossfade off, memory cache capped by device memory |
 | UI | native View + RecyclerView | no Compose / Leanback |
 | QR code | ZXing core | 3.4.1, local jar, builds offline |
 
@@ -168,7 +170,7 @@ JebyTV/
 │   └── src/main/
 │       ├── java/com/remby/tv/
 │       │   ├── api/                # Emby / Jellyfin adapters and shared models
-│       │   ├── capability/         # device capability probe, runtime tiers
+│       │   ├── capability/         # device probe and adaptive parameters
 │       │   ├── data/               # session, source picking, filters, language prefs
 │       │   ├── net/LanBridge.kt    # phone QR input channel
 │       │   ├── settings/           # interface density, source and poster presets
@@ -187,7 +189,7 @@ JebyTV/
 - Supports Android 6.0 / API 23 and newer, 32-bit and 64-bit; verified on a Xiaomi TV 4A, though other old devices still need their codec combinations and memory parameters revalidated.
 - Compatible with common Emby / Jellyfin deployments, but playback paths, image parameters and search limits differ by server version, so not every instance is guaranteed to behave the same.
 - With no server-side transcoding, 4K or >20 Mbps sources can still stutter.
-- The Compose shell, libmpv engine and HDR / audio passthrough details have not shipped; the free build has only LITE / STANDARD tiers.
+- The Compose shell, libmpv engine and HDR / audio passthrough details have not shipped; there is one free build today.
 - The UI copy is Chinese only.
 - Screenshots come from a real library and are for illustrating the interface only.
 

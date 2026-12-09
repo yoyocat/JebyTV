@@ -10,7 +10,7 @@
 
 一个通用的 **Emby / Jellyfin Android TV 客户端**，最低 **Android 6.0 / API 23**，32 位和 64 位电视都能装。
 
-它把选片、选源、选音轨、选解码都做在客户端里，默认全自动——遥控器上简单的点几下就能开始观影，老人都会用。新电视拿到完整能力；小米电视 4A 这类 1.6GB 内存、没有 DTS 硬解的老设备也跑得动。
+它把选片、选源、选音轨、选解码都做在客户端里，默认全自动——遥控器上简单的点几下就能开始观影，老人都会用。自动适配电视性能，新电视火力全开，老设备也不卡顿。
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
@@ -24,23 +24,11 @@
   <a href="https://github.com/yoyocat/JebyTV/releases/latest">
     <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="36">
   </a>
+  <a href="https://github.com/yoyocat/JebyTV/releases">
+    <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=2ea44f" alt="累计下载次数" height="36">
+  </a>
 </p>
 <p align="center"><sub>32 位电视（含小米电视 4A）装 <code>armeabi-v7a</code>，64 位装 <code>arm64-v8a</code></sub></p>
-
----
-
-## 核心能力
-
-- **双后端**：启动时探测 Emby / Jellyfin；端点、认证、图片参数、直链方式由 `ServerProfile` 描述，上层只依赖 `MediaServer` 接口。
-- **手机扫码输入**：登录页和搜索页在局域网内起一次性小服务，手机扫二维码填账号或片名，电视不用再用遥控器打字。服务只在对应页面存活，URL 带随机 token。
-- **动态媒体库标签**：顶部标签来自 `/Users/{uid}/Views`，服务端加库、改名后刷新即可见；不用的库可以在设置里隐藏。
-- **自动选源**：按编码、分辨率、位深、音轨、码率、容器、直连能力打分；中文音轨优先，未知流信息直接降到最低。设置里可切「平衡 / 画质优先 / 流畅优先」。
-- **解码自动降级**：硬解优先（`EXTENSION_RENDERER_MODE_ON`），失败切 FFmpeg 软解，再失败换下一个片源；全程不弹「请选择解码方式」。
-- **进度互通**：起播、暂停、跳转、停止时回报服务端，不靠定时轮询。详情页返回后刷新进度。
-- **大屏适配**：4K / 8K 面板按 dp 宽度分档，低密度电视（把自己报成 `density=1.0`）会自动放大卡片并重算列数，不会缩在屏幕一角；海报按屏幕密度请求分辨率，8K 上不会被拉糊。设置里可手动覆盖「界面密度」。
-- **可诊断**：播放失败按网络 / 渲染器 / 格式 / 音频输出归类；设置里能看到设备能力、运行时档位、屏幕参数、当前预设和最近的失败记录。
-- **老电视友好**：根据电视实际配置自动调整运行参数。
-- **中文错误提示**：设备未授权、网络超时、账号错误、片源不可播都有明确提示，不黑屏、不闪退。
 
 ---
 
@@ -64,13 +52,28 @@
 
 ---
 
+## 核心能力
+
+- **双后端**：启动时探测 Emby / Jellyfin；端点、认证、图片参数、直链方式由 `ServerProfile` 描述，上层只依赖 `MediaServer` 接口。
+- **手机扫码输入**：登录页和搜索页在局域网内起一次性小服务，手机扫二维码填账号或片名，电视不用再用遥控器打字。服务只在对应页面存活，URL 带随机 token。
+- **动态媒体库标签**：顶部标签来自 `/Users/{uid}/Views`，服务端加库、改名后刷新即可见；不用的库可以在设置里隐藏。
+- **自动选源**：按编码、分辨率、位深、音轨、码率、容器、直连能力打分；中文音轨优先，未知流信息直接降到最低。设置里可切「平衡 / 画质优先 / 流畅优先」。
+- **解码自动降级**：硬解优先（`EXTENSION_RENDERER_MODE_ON`），失败切 FFmpeg 软解，再失败换下一个片源；全程不弹「请选择解码方式」。
+- **进度互通**：起播、暂停、跳转、停止时回报服务端，不靠定时轮询。详情页返回后刷新进度。
+- **大屏适配**：4K / 8K 面板按 dp 宽度分档，低密度电视（把自己报成 `density=1.0`）会自动放大卡片并重算列数，不会缩在屏幕一角；海报按屏幕密度请求分辨率，8K 上不会被拉糊。设置里可手动覆盖「界面密度」。
+- **可诊断**：播放失败按网络 / 渲染器 / 格式 / 音频输出归类；设置里能看到设备能力、运行参数、屏幕参数、当前预设和最近的失败记录。
+- **性能自适应**：启动时探测内存与解码能力，自动决定缓存与播放参数，不用手动选配置。
+- **中文错误提示**：设备未授权、网络超时、账号错误、片源不可播都有明确提示，不黑屏、不闪退。
+
+---
+
 ## 架构总览
 
 <p align="center">
   <img src="docs/assets/generic-architecture.svg" alt="JebyTV 通用化架构" width="1000">
 </p>
 
-图中 **Pro 档是后续可选项，当前没有发布**：现在只有一个免费包，内部按设备能力分 LITE / STANDARD 两档。Compose 外壳、libmpv 引擎、HDR 与音频直通细项都还没有进入交付物。
+图中 **Pro 档是后续可选项，当前没有发布**：现在只有一个免费包，设备差异由客户端自动探测并适配，用户不用挑版本。Compose 外壳、libmpv 引擎、HDR 与音频直通细项都还没有进入交付物。
 
 服务端只提供文件流。客户端负责认证、浏览、选源、解码和进度回报；服务端差异收在 `EmbyAdapter` / `JellyfinAdapter` 与 `ServerProfile` 里，不散落在界面代码中。
 
@@ -91,13 +94,12 @@
 | 构建 | AGP + Gradle | 8.11.1 / 8.14.8 |
 | SDK | compile / target / min | 36 / 34 / 23 |
 | ABI | `armeabi-v7a` + `arm64-v8a` | 按 ABI 拆成两个 APK |
-| 运行时档位 | LITE / STANDARD | 由设备能力自动判定 |
 | 播放器 | Media3 ExoPlayer | 1.11.1（1.12+ 要求 minSdk 24） |
 | 软解扩展 | nextlib-media3ext | 1.11.1-0.19.0，提供 DTS / TrueHD / AV1 / ASS 等 |
 | 网络 | OkHttp + media3-datasource-okhttp | 4.12.0 |
 | 序列化 | kotlinx-serialization-json | 1.7.3 |
 | 协程 | kotlinx-coroutines-android | 1.8.1 |
-| 图片 | Coil | 2.7.0，关闭淡入，按档位限制内存缓存 |
+| 图片 | Coil | 2.7.0，关闭淡入，按设备内存限制缓存 |
 | UI | 原生 View + RecyclerView | 不用 Compose / Leanback |
 | 二维码 | ZXing core | 3.4.1，本地 jar，离线可构建 |
 
@@ -168,7 +170,7 @@ JebyTV/
 │   └── src/main/
 │       ├── java/com/remby/tv/
 │       │   ├── api/                # Emby / Jellyfin 适配与统一模型
-│       │   ├── capability/         # 设备能力探测、运行时档位
+│       │   ├── capability/         # 设备能力探测与自适应参数
 │       │   ├── data/               # 会话、选源、筛选、语言偏好
 │       │   ├── net/LanBridge.kt    # 手机扫码输入通道
 │       │   ├── settings/           # 界面密度、选源、海报预设
@@ -187,7 +189,7 @@ JebyTV/
 - 支持 Android 6.0 / API 23 起，32 位与 64 位；小米电视 4A 上实测过，其它老设备仍需重新验证解码组合和内存参数。
 - 兼容常见 Emby / Jellyfin 部署，但服务端的播放路径、图片参数、搜索上限等细节因版本而异，不能保证所有实例行为一致。
 - 服务端不转码，4K 或高于 20 Mbps 的片源仍可能卡顿。
-- Compose 外壳、libmpv 引擎、HDR / 音频直通细项尚未发布，当前免费包只有 LITE / STANDARD 两档。
+- Compose 外壳、libmpv 引擎、HDR / 音频直通细项尚未发布，当前只有一个免费包。
 - 当前界面文案是中文。
 - README 中的截图来自真实片库，仅用于展示界面。
 
