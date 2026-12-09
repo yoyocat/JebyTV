@@ -123,8 +123,10 @@ class PlayerActivity : Activity() {
         private const val HOLD_STEP_1 = 10_000L
         private const val HOLD_STEP_2 = 30_000L
         private const val HOLD_STEP_3 = 60_000L
+        private const val HOLD_STEP_4 = 90_000L
         private const val HOLD_TIER_2_MS = 1_200L
         private const val HOLD_TIER_3_MS = 2_500L
+        private const val HOLD_TIER_4_MS = 4_000L
 
         private const val HINT_MS = 900L
         private const val WATCHDOG_MS = 30_000L
@@ -1152,7 +1154,7 @@ class PlayerActivity : Activity() {
 
     private val autoHide = Runnable {
         if (!controlsVisible) return@Runnable
-        if (holdDir != 0 || rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
+        if (holdDir != 0 || scrubMoved || rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
             resetAutoHide()
             return@Runnable
         }
@@ -1270,6 +1272,7 @@ class PlayerActivity : Activity() {
     private fun cancelScrub() {
         stopHold()
         scrubActive = false
+        scrubMoved = false
         tvScrubHint.hide()
         restoreLivePosition()
         showHint("已取消")
@@ -1435,6 +1438,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun holdStep(heldMs: Long): Long = when {
+        heldMs >= HOLD_TIER_4_MS -> HOLD_STEP_4
         heldMs >= HOLD_TIER_3_MS -> HOLD_STEP_3
         heldMs >= HOLD_TIER_2_MS -> HOLD_STEP_2
         else -> HOLD_STEP_1
@@ -1685,7 +1689,7 @@ class PlayerActivity : Activity() {
         accumulate(p, dir, step)
         beginHold(dir, now)
         if (firstFrameSeen) hideLoading()
-        showHoldPanel()
+        if (tapCount > 1) showHoldPanel()
         ui.removeCallbacks(tapCommit)
         ui.postDelayed(tapCommit, TAP_SETTLE_MS)
     }
