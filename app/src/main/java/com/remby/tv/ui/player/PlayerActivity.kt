@@ -106,21 +106,25 @@ class PlayerActivity : Activity() {
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
+        private const val HOLD_SEEK_MS = 320L
         private const val TAP_RUN_MS = 700L
+        private const val TAP_SETTLE_MS = 300L
+        private const val PANEL_LINGER_MS = 1_200L
 
         private const val TAP_STEP_1 = 10_000L
         private const val TAP_STEP_2 = 10_000L
         private const val TAP_STEP_3 = 20_000L
         private const val TAP_STEP_4 = 30_000L
         private const val TAP_STEP_5 = 40_000L
+        private const val TAP_STEP_6 = 60_000L
+        private const val TAP_STEP_7 = 80_000L
+        private const val TAP_STEP_8 = 90_000L
 
         private const val HOLD_STEP_1 = 10_000L
         private const val HOLD_STEP_2 = 30_000L
         private const val HOLD_STEP_3 = 60_000L
-        private const val HOLD_STEP_4 = 120_000L
         private const val HOLD_TIER_2_MS = 1_200L
         private const val HOLD_TIER_3_MS = 2_500L
-        private const val HOLD_TIER_4_MS = 4_000L
 
         private const val HINT_MS = 900L
         private const val WATCHDOG_MS = 30_000L
@@ -187,6 +191,7 @@ class PlayerActivity : Activity() {
     private lateinit var tvHoldTitle: TextView
     private lateinit var tvHoldPosition: TextView
     private lateinit var tvHoldDuration: TextView
+    private lateinit var tvHoldHint: TextView
     private lateinit var holdBar: ProgressBar
 
     private var loadingVisible = false
@@ -251,6 +256,7 @@ class PlayerActivity : Activity() {
     private var holdDir = 0
     private var holdStartAt = 0L
     private var holdTargetMs = -1L
+    private var lastHoldSeekAt = 0L
     private var tapCount = 0
     private var tapDir = 0
     private var tapAt = 0L
@@ -283,6 +289,7 @@ class PlayerActivity : Activity() {
         tvHoldTitle = findViewById(R.id.tvHoldTitle)
         tvHoldPosition = findViewById(R.id.tvHoldPosition)
         tvHoldDuration = findViewById(R.id.tvHoldDuration)
+        tvHoldHint = findViewById(R.id.tvHoldHint)
         holdBar = findViewById(R.id.holdBar)
 
         applySubtitleStyle()
@@ -561,7 +568,7 @@ class PlayerActivity : Activity() {
                             seekLoading -> SEEK_PANEL_MS
                             else -> REBUFFER_PANEL_MS
                         }
-                        showLoading("正在缓冲…", delay)
+                        if (!gestureSeeking()) showLoading("正在缓冲…", delay)
                     }
                     Player.STATE_ENDED -> finishPlayed()
                     else -> Unit
@@ -1314,6 +1321,9 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun gestureSeeking(): Boolean =
+        holdDir != 0 || (tapAt > 0L && SystemClock.uptimeMillis() - tapAt < TAP_RUN_MS)
+
     private fun showLoading(text: String, delayMs: Long = 0L) {
         tvLoading.text = text
         ui.removeCallbacks(loadingDelay)
@@ -1389,53 +1399,45 @@ class PlayerActivity : Activity() {
         val dur = p.duration
         val target = (livePositionMs(p) + deltaMs).coerceAtLeast(0L)
         val clamped = if (dur > 0) target.coerceAtMost(dur) else target
-        p.seekTo(clamped)
         lastSeekTargetMs = clamped
         lastSeekIssuedAt = SystemClock.uptimeMillis()
         seekPending = true
+        p.seekTo(clamped)
         scheduleSeekReport()
         tvPosition.text = formatDuration(clamped)
     }
 
-    private fun advance(dir: Int, step: Long) {
-        val p = player ?: return
-        if (controlsVisible) {
-            if (!scrubActive) beginScrub()
-            stepScrub(dir, step)
-            return
-        }
+    private fun accumulate(p: Player, dir: Int, step: Long): Long {
         var target = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
         target += dir * step
         if (target < 0L) target = 0L
         val dur = p.duration
         if (dur > 0L && target > dur) target = dur
         holdTargetMs = target
-        issueHoldSeek(target)
+        return target
+    }
+
+    private val tapCommit = Runnable {
+        val target = holdTargetMs
+        if (target < 0L || target == lastSeekTargetMs) return@Runnable
+        issueHoldSeek(target, force = true)
     }
 
     private fun tapStep(count: Int): Long = when {
-        count >= 8 -> TAP_STEP_5
-        count >= 5 -> TAP_STEP_4
+        count >= 8 -> TAP_STEP_8
+        count >= 7 -> TAP_STEP_7
+        count >= 6 -> TAP_STEP_6
+        count >= 5 -> TAP_STEP_5
+        count >= 4 -> TAP_STEP_4
         count >= 3 -> TAP_STEP_3
         count >= 2 -> TAP_STEP_2
         else -> TAP_STEP_1
     }
 
     private fun holdStep(heldMs: Long): Long = when {
-        heldMs >= HOLD_TIER_4_MS -> HOLD_STEP_4
         heldMs >= HOLD_TIER_3_MS -> HOLD_STEP_3
         heldMs >= HOLD_TIER_2_MS -> HOLD_STEP_2
         else -> HOLD_STEP_1
-    }
-
-    private fun stepLabel(dir: Int, step: Long): String =
-        (if (dir < 0) "快退 " else "快进 ") + (step / 1000) + " 秒"
-
-    private fun flushHoldSeek(force: Boolean = false) {
-        if (controlsVisible) return
-        val target = holdTargetMs
-        if (target < 0L) return
-        issueHoldSeek(target, force)
     }
 
     private fun issueHoldSeek(target: Long, force: Boolean = false) {
@@ -1443,10 +1445,10 @@ class PlayerActivity : Activity() {
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastSeekAt < SEEK_THROTTLE_MS) return
         lastSeekAt = now
-        p.seekTo(target)
         lastSeekTargetMs = target
         lastSeekIssuedAt = now
         seekPending = true
+        p.seekTo(target)
         scheduleSeekReport()
         tvPosition.text = formatDuration(target)
     }
@@ -1455,14 +1457,30 @@ class PlayerActivity : Activity() {
         override fun run() {
             val dir = holdDir
             if (dir == 0) return
-            advance(dir, holdStep(SystemClock.uptimeMillis() - holdStartAt))
-            if (!controlsVisible) showHoldPanel()
+            val now = SystemClock.uptimeMillis()
+            val step = holdStep(now - holdStartAt)
+            if (controlsVisible) {
+                if (!scrubActive) beginScrub()
+                stepScrub(dir, step)
+            } else {
+                val p = player
+                if (p != null) {
+                    val target = accumulate(p, dir, step)
+                    if (now - lastHoldSeekAt >= HOLD_SEEK_MS) {
+                        lastHoldSeekAt = now
+                        issueHoldSeek(target, force = true)
+                    }
+                    showHoldPanel()
+                }
+            }
             ui.postDelayed(this, HOLD_TICK_MS)
         }
     }
 
     private fun showHoldPanel() {
+        val holding = SystemClock.uptimeMillis() - holdStartAt >= HOLD_DELAY_MS
         tvHoldTitle.text = if (holdDir < 0) "快退" else "快进"
+        tvHoldHint.text = if (holding) "松开确认　继续按住加速" else "继续点按加速"
         val p = player ?: return
         val pos = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
         val dur = p.duration
@@ -1480,15 +1498,28 @@ class PlayerActivity : Activity() {
     private fun beginHold(dir: Int, from: Long) {
         holdDir = dir
         holdStartAt = from
+        lastHoldSeekAt = 0L
+        ui.removeCallbacks(panelHide)
         ui.removeCallbacks(holdTicker)
         ui.postDelayed(holdTicker, HOLD_DELAY_MS)
     }
 
-    private fun stopHold() {
-        hideHoldPanel()
+    private fun stopHold(hidePanel: Boolean = true) {
+        if (hidePanel) {
+            ui.removeCallbacks(panelHide)
+            hideHoldPanel()
+        }
         if (holdDir == 0) return
         holdDir = 0
         ui.removeCallbacks(holdTicker)
+    }
+
+    private val panelHide = Runnable {
+        hideHoldPanel()
+        val p = player
+        if (firstFrameSeen && p != null && p.playbackState == Player.STATE_BUFFERING) {
+            showLoading("正在缓冲…", REBUFFER_PANEL_MS)
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1620,14 +1651,23 @@ class PlayerActivity : Activity() {
     }
 
     private fun onHorizontal(dir: Int, repeatCount: Int) {
-        if (repeatCount > 0) return
+        if (repeatCount > 0) {
+            tapCount = 0
+            tapAt = 0L
+            ui.removeCallbacks(tapCommit)
+            return
+        }
 
         val now = SystemClock.uptimeMillis()
         val fresh = tapDir != dir || now - tapAt > TAP_RUN_MS
         tapDir = dir
         tapAt = now
-        tapCount = if (fresh) 1 else tapCount + 1
-        if (fresh) holdTargetMs = -1L
+        if (fresh) {
+            tapCount = 1
+            holdTargetMs = -1L
+        } else {
+            tapCount += 1
+        }
         val step = tapStep(tapCount)
 
         if (controlsVisible) {
@@ -1636,10 +1676,18 @@ class PlayerActivity : Activity() {
                 if (!scrubActive) beginScrub()
             }
             resetAutoHide()
+            beginHold(dir, now)
+            stepScrub(dir, step)
+            return
         }
+
+        val p = player ?: return
+        accumulate(p, dir, step)
         beginHold(dir, now)
-        advance(dir, step)
-        if (!controlsVisible) showHint(stepLabel(dir, step))
+        if (firstFrameSeen) hideLoading()
+        showHoldPanel()
+        ui.removeCallbacks(tapCommit)
+        ui.postDelayed(tapCommit, TAP_SETTLE_MS)
     }
 
     private fun endHorizontal(dir: Int) {
@@ -1647,10 +1695,15 @@ class PlayerActivity : Activity() {
         val held = SystemClock.uptimeMillis() - holdStartAt
         val landed = holdTargetMs
         val panelWasUp = controlsVisible
-        if (landed >= 0L && landed != lastSeekTargetMs) flushHoldSeek(true)
-        stopHold()
-        if (held < HOLD_DELAY_MS || panelWasUp || landed < 0L) return
-        showHint(formatDuration(landed))
+        val tap = held < HOLD_DELAY_MS
+        stopHold(hidePanel = false)
+        if (panelWasUp || landed < 0L) return
+        if (!tap) {
+            if (landed != lastSeekTargetMs) issueHoldSeek(landed, force = true)
+            tvHoldHint.text = ""
+        }
+        ui.removeCallbacks(panelHide)
+        ui.postDelayed(panelHide, PANEL_LINGER_MS)
     }
 
     private fun finishPlayed() {
