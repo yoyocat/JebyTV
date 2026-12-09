@@ -21,7 +21,7 @@ Picking a title, a source, an audio track, a decoder: all of it happens inside t
 </p>
 
 <p align="center">
-  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/Download-APK-2EA44F?style=for-the-badge&labelColor=0F172A&logo=android&logoColor=white" alt="Download APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="Total downloads" height="36"></a>
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/Download%20APK-0369A1?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="Total downloads" height="36"></a>
 </p>
 
 ---
