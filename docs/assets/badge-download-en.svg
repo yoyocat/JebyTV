@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 48" width="236" height="48" role="img" aria-label="Download APK">
+  <defs>
+    <linearGradient id="ctaFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD75E"/>
+      <stop offset="1" stop-color="#F0B429"/>
+    </linearGradient>
+  </defs>
+  <rect width="236" height="48" rx="24" fill="url(#ctaFill)"/>
+  <rect x="0.9" y="0.9" width="234.2" height="46.2" rx="23.1" fill="none" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="1.8"/>
+  <g transform="translate(28 13) scale(0.9167)" fill="none" stroke="#141414" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3.2V13.6"/>
+    <path d="M7.6 9.8 12 14.2l4.4-4.4"/>
+    <path d="M4.4 16.4v1.8A2.4 2.4 0 0 0 6.8 20.6h10.4a2.4 2.4 0 0 0 2.4-2.4v-1.8"/>
+  </g>
+  <text x="58" y="31.4" fill="#141414" font-family="Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif" font-size="20" font-weight="700" letter-spacing="0.3">Download APK</text>
+</svg>

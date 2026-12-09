@@ -3,6 +3,15 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
+  <img src="https://img.shields.io/badge/Media3-1.11.1-4285F4" alt="Media3 1.11.1">
+  <img src="https://img.shields.io/badge/Emby%20%2B%20Jellyfin-4285F4" alt="Emby and Jellyfin">
+  <img src="https://img.shields.io/badge/minSdk-23-34A853" alt="minSdk 23">
+  <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
+  <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?label=Downloads&color=0369A1&logo=github&logoColor=white" alt="Total downloads">
+</p>
+
+<p align="center">
   <a href="README.md">中文</a> · <strong>English</strong>
 </p>
 
@@ -10,18 +19,10 @@
 
 A general-purpose **Emby / Jellyfin client for Android TV**, requiring **Android 6.0 / API 23** or newer, with both 32-bit and 64-bit builds.
 
-Picking a title, a source, an audio track, a decoder: all of it happens inside the client and is automatic by default. A few presses on the remote and the film starts, elderly family members included. It adapts to the TV it runs on: modern sets run at full power, older boxes stay smooth.
+Automatic source, audio track and subtitle selection — a few presses on the remote and the film starts, elderly family members included. It adapts to the TV it runs on: modern sets run at full power, older boxes stay smooth.
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
-  <img src="https://img.shields.io/badge/Media3-1.11.1-4285F4" alt="Media3 1.11.1">
-  <img src="https://img.shields.io/badge/Emby%20%2B%20Jellyfin-4285F4" alt="Emby and Jellyfin">
-  <img src="https://img.shields.io/badge/minSdk-23-34A853" alt="minSdk 23">
-  <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
-</p>
-
-<p align="center">
-  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/Download%20APK-0369A1?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=Downloads&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="Total downloads" height="36"></a>
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="docs/assets/badge-download-en.svg" alt="Download APK" height="44"></a>
 </p>
 
 ---

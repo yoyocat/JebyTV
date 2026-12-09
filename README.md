@@ -3,6 +3,15 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
+  <img src="https://img.shields.io/badge/Media3-1.11.1-4285F4" alt="Media3 1.11.1">
+  <img src="https://img.shields.io/badge/Emby%20%2B%20Jellyfin-4285F4" alt="Emby and Jellyfin">
+  <img src="https://img.shields.io/badge/minSdk-23-34A853" alt="minSdk 23">
+  <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
+  <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=0369A1&logo=github&logoColor=white" alt="累计下载次数">
+</p>
+
+<p align="center">
   <strong>中文</strong> · <a href="README.en.md">English</a>
 </p>
 
@@ -10,18 +19,10 @@
 
 一个通用的 **Emby / Jellyfin Android TV 客户端**，最低 **Android 6.0 / API 23**，32 位和 64 位电视都能装。
 
-它把选片、选源、选音轨、选解码都做在客户端里，默认全自动——遥控器上简单的点几下就能开始观影，老人都会用。自动适配电视性能，新电视火力全开，老设备也不卡顿。
+全自动选源、选音轨、选字幕——遥控器上点几下就能开始观影，老人都会用。自动适配电视性能，新电视火力全开，老设备也不卡顿。
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin 2.2.10">
-  <img src="https://img.shields.io/badge/Media3-1.11.1-4285F4" alt="Media3 1.11.1">
-  <img src="https://img.shields.io/badge/Emby%20%2B%20Jellyfin-4285F4" alt="Emby and Jellyfin">
-  <img src="https://img.shields.io/badge/minSdk-23-34A853" alt="minSdk 23">
-  <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
-</p>
-
-<p align="center">
-  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20APK-0369A1?style=for-the-badge&logo=android&logoColor=white" alt="下载 APK" height="36"></a>&nbsp;&nbsp;<a href="https://github.com/yoyocat/JebyTV/releases"><img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?style=for-the-badge&label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&labelColor=0F172A&color=334155&logo=github&logoColor=white" alt="累计下载次数" height="36"></a>
+  <a href="https://github.com/yoyocat/JebyTV/releases/latest"><img src="docs/assets/badge-download-cn.svg" alt="下载 APK" height="44"></a>
 </p>
 
 ---
