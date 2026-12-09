@@ -30,9 +30,9 @@
 ## 界面一览
 
 <p align="center">
-  <img src="docs/assets/home.jpg" alt="首页：继续观看与最近添加" width="560">
+  <img src="docs/assets/home.jpg" alt="首页：继续观看与最近添加" width="560"><br>
+  <sub>首页：继续观看、最近添加、媒体库标签</sub>
 </p>
-<p align="center"><sub>首页：继续观看、最近添加、媒体库标签</sub></p>
 
 <table>
   <tr>

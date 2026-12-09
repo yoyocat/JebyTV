@@ -30,9 +30,9 @@ Automatic source, audio track and subtitle selection — a few presses on the re
 ## Screenshots
 
 <p align="center">
-  <img src="docs/assets/home.jpg" alt="Home: continue watching and recently added" width="560">
+  <img src="docs/assets/home.jpg" alt="Home: continue watching and recently added" width="560"><br>
+  <sub>Home: Continue Watching, Recently Added, library tabs</sub>
 </p>
-<p align="center"><sub>Home: Continue Watching, Recently Added, library tabs</sub></p>
 
 <table>
   <tr>
