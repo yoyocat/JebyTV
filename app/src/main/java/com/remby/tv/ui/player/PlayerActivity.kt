@@ -50,6 +50,7 @@ import com.remby.tv.player.engine.Media3Engine
 import com.remby.tv.player.engine.PlaybackEngine
 import com.remby.tv.settings.SubtitleStyle
 import com.remby.tv.ui.common.EpisodeAdapter
+import com.remby.tv.ui.common.doOnceAfterLayout
 import com.remby.tv.ui.common.hide
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.toast
@@ -105,14 +106,21 @@ class PlayerActivity : Activity() {
 
         private const val HOLD_DELAY_MS = 450L
         private const val HOLD_TICK_MS = 150L
+        private const val TAP_RUN_MS = 700L
 
-        private const val SCRUB_STEP_1 = 10_000L
-        private const val SCRUB_STEP_2 = 30_000L
-        private const val SCRUB_STEP_3 = 60_000L
-        private const val SCRUB_STEP_4 = 120_000L
-        private const val SCRUB_TIER_2_MS = 1_200L
-        private const val SCRUB_TIER_3_MS = 2_500L
-        private const val SCRUB_TIER_4_MS = 4_000L
+        private const val TAP_STEP_1 = 10_000L
+        private const val TAP_STEP_2 = 10_000L
+        private const val TAP_STEP_3 = 20_000L
+        private const val TAP_STEP_4 = 30_000L
+        private const val TAP_STEP_5 = 40_000L
+
+        private const val HOLD_STEP_1 = 10_000L
+        private const val HOLD_STEP_2 = 30_000L
+        private const val HOLD_STEP_3 = 60_000L
+        private const val HOLD_STEP_4 = 120_000L
+        private const val HOLD_TIER_2_MS = 1_200L
+        private const val HOLD_TIER_3_MS = 2_500L
+        private const val HOLD_TIER_4_MS = 4_000L
 
         private const val HINT_MS = 900L
         private const val WATCHDOG_MS = 30_000L
@@ -237,13 +245,15 @@ class PlayerActivity : Activity() {
     private var scrubMoved = false
 
     private var scrubTargetMs = 0L
-    private var scrubDir = 0
-    private var scrubHoldStart = 0L
     private var lastSeekTargetMs = -1L
     private var lastSeekIssuedAt = 0L
 
     private var holdDir = 0
     private var holdStartAt = 0L
+    private var holdTargetMs = -1L
+    private var tapCount = 0
+    private var tapDir = 0
+    private var tapAt = 0L
 
     private var lastReportPaused: Boolean? = null
 
@@ -1135,11 +1145,10 @@ class PlayerActivity : Activity() {
 
     private val autoHide = Runnable {
         if (!controlsVisible) return@Runnable
-        if (rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
+        if (holdDir != 0 || rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
             resetAutoHide()
             return@Runnable
         }
-        scrubActive = false
         hideControls()
     }
 
@@ -1150,11 +1159,14 @@ class PlayerActivity : Activity() {
         resetAutoHide()
         ui.removeCallbacks(uiTicker)
         ui.post(uiTicker)
-        val focused = if ((player?.duration ?: 0L) > 0L) seekBar.requestFocus() else false
-        if (!focused) focusEpisodes()
+        seekBar.doOnceAfterLayout {
+            val focused = if ((player?.duration ?: 0L) > 0L) seekBar.requestFocus() else false
+            if (!focused) focusEpisodes()
+        }
     }
 
     private fun hideControls() {
+        stopHold()
         controlsVisible = false
         scrubActive = false
         scrubMoved = false
@@ -1191,34 +1203,15 @@ class PlayerActivity : Activity() {
         }
         scrubActive = true
         scrubMoved = false
-        scrubDir = 0
-        scrubHoldStart = 0L
         updateScrubUi()
     }
 
-    private fun moveScrub(dir: Int, repeat: Boolean) {
+    private fun stepScrub(dir: Int, step: Long) {
         val p = player ?: return
-        val now = SystemClock.uptimeMillis()
-
         if (!scrubMoved) {
             scrubMoved = true
             scrubTargetMs = livePositionMs(p)
-            scrubDir = 0
-            scrubHoldStart = 0L
         }
-
-        if (dir != scrubDir || !repeat) {
-            scrubDir = dir
-            scrubHoldStart = now
-        }
-        val held = if (scrubHoldStart == 0L) 0L else now - scrubHoldStart
-        val step = when {
-            held >= SCRUB_TIER_4_MS -> SCRUB_STEP_4
-            held >= SCRUB_TIER_3_MS -> SCRUB_STEP_3
-            held >= SCRUB_TIER_2_MS -> SCRUB_STEP_2
-            else -> SCRUB_STEP_1
-        }
-
         val dur = p.duration
         var target = scrubTargetMs + dir * step
         if (target < 0L) target = 0L
@@ -1268,6 +1261,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun cancelScrub() {
+        stopHold()
         scrubActive = false
         tvScrubHint.hide()
         restoreLivePosition()
@@ -1403,18 +1397,66 @@ class PlayerActivity : Activity() {
         tvPosition.text = formatDuration(clamped)
     }
 
+    private fun advance(dir: Int, step: Long) {
+        val p = player ?: return
+        if (controlsVisible) {
+            if (!scrubActive) beginScrub()
+            stepScrub(dir, step)
+            return
+        }
+        var target = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
+        target += dir * step
+        if (target < 0L) target = 0L
+        val dur = p.duration
+        if (dur > 0L && target > dur) target = dur
+        holdTargetMs = target
+        issueHoldSeek(target)
+    }
+
+    private fun tapStep(count: Int): Long = when {
+        count >= 8 -> TAP_STEP_5
+        count >= 5 -> TAP_STEP_4
+        count >= 3 -> TAP_STEP_3
+        count >= 2 -> TAP_STEP_2
+        else -> TAP_STEP_1
+    }
+
     private fun holdStep(heldMs: Long): Long = when {
-        heldMs >= SCRUB_TIER_4_MS -> SCRUB_STEP_4
-        heldMs >= SCRUB_TIER_3_MS -> SCRUB_STEP_3
-        heldMs >= SCRUB_TIER_2_MS -> SCRUB_STEP_2
-        else -> SCRUB_STEP_1
+        heldMs >= HOLD_TIER_4_MS -> HOLD_STEP_4
+        heldMs >= HOLD_TIER_3_MS -> HOLD_STEP_3
+        heldMs >= HOLD_TIER_2_MS -> HOLD_STEP_2
+        else -> HOLD_STEP_1
+    }
+
+    private fun stepLabel(dir: Int, step: Long): String =
+        (if (dir < 0) "快退 " else "快进 ") + (step / 1000) + " 秒"
+
+    private fun flushHoldSeek(force: Boolean = false) {
+        if (controlsVisible) return
+        val target = holdTargetMs
+        if (target < 0L) return
+        issueHoldSeek(target, force)
+    }
+
+    private fun issueHoldSeek(target: Long, force: Boolean = false) {
+        val p = player ?: return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastSeekAt < SEEK_THROTTLE_MS) return
+        lastSeekAt = now
+        p.seekTo(target)
+        lastSeekTargetMs = target
+        lastSeekIssuedAt = now
+        seekPending = true
+        scheduleSeekReport()
+        tvPosition.text = formatDuration(target)
     }
 
     private val holdTicker = object : Runnable {
         override fun run() {
-            if (holdDir == 0) return
-            seekBy(holdDir * holdStep(SystemClock.uptimeMillis() - holdStartAt))
-            showHoldPanel()
+            val dir = holdDir
+            if (dir == 0) return
+            advance(dir, holdStep(SystemClock.uptimeMillis() - holdStartAt))
+            if (!controlsVisible) showHoldPanel()
             ui.postDelayed(this, HOLD_TICK_MS)
         }
     }
@@ -1422,11 +1464,12 @@ class PlayerActivity : Activity() {
     private fun showHoldPanel() {
         tvHoldTitle.text = if (holdDir < 0) "快退" else "快进"
         val p = player ?: return
-        val pos = livePositionMs(p)
+        val pos = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
         val dur = p.duration
         tvHoldPosition.text = formatDuration(pos)
         tvHoldDuration.text = if (dur > 0L) formatDuration(dur) else "--:--"
         holdBar.progress = progressFor(pos)
+        hideHint()
         if (holdPanel.visibility != View.VISIBLE) holdPanel.show()
     }
 
@@ -1577,29 +1620,37 @@ class PlayerActivity : Activity() {
     }
 
     private fun onHorizontal(dir: Int, repeatCount: Int) {
+        if (repeatCount > 0) return
+
+        val now = SystemClock.uptimeMillis()
+        val fresh = tapDir != dir || now - tapAt > TAP_RUN_MS
+        tapDir = dir
+        tapAt = now
+        tapCount = if (fresh) 1 else tapCount + 1
+        if (fresh) holdTargetMs = -1L
+        val step = tapStep(tapCount)
+
         if (controlsVisible) {
             if (!scrubActive) {
                 seekBar.requestFocus()
                 if (!scrubActive) beginScrub()
             }
-            moveScrub(dir, repeatCount > 0)
             resetAutoHide()
-            return
         }
-
-        if (repeatCount > 0) return
-
-        seekBy(dir * SEEK_STEP_MS)
-        beginHold(dir, SystemClock.uptimeMillis())
+        beginHold(dir, now)
+        advance(dir, step)
+        if (!controlsVisible) showHint(stepLabel(dir, step))
     }
 
     private fun endHorizontal(dir: Int) {
         if (holdDir != dir) return
         val held = SystemClock.uptimeMillis() - holdStartAt
+        val landed = holdTargetMs
+        val panelWasUp = controlsVisible
+        if (landed >= 0L && landed != lastSeekTargetMs) flushHoldSeek(true)
         stopHold()
-        if (held < HOLD_DELAY_MS) return
-        val p = player ?: return
-        showHint(formatDuration(livePositionMs(p)))
+        if (held < HOLD_DELAY_MS || panelWasUp || landed < 0L) return
+        showHint(formatDuration(landed))
     }
 
     private fun finishPlayed() {
