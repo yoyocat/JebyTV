@@ -2,7 +2,7 @@ package com.remby.tv.settings
 
 object SkipOutro {
 
-    val steps: List<Int> = listOf(0, 15, 30, 45, 60, 90, 120)
+    val steps: List<Int> = listOf(0, 10, 15, 30, 45, 60, 75, 90, 120, 150, 180)
 
     fun label(seconds: Int): String = if (seconds <= 0) "关" else "$seconds 秒"
 
