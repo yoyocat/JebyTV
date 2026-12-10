@@ -41,13 +41,16 @@ import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.player.BufferPlan
 import com.remby.tv.player.Diagnostics
+import com.remby.tv.player.EpisodeQueue
 import com.remby.tv.player.FailureClassifier
 import com.remby.tv.player.FailureKind
+import com.remby.tv.player.OutroSkip
 import com.remby.tv.player.PlaybackAttempt
 import com.remby.tv.player.PlaybackPolicy
 import com.remby.tv.player.engine.Media3Config
 import com.remby.tv.player.engine.Media3Engine
 import com.remby.tv.player.engine.PlaybackEngine
+import com.remby.tv.settings.SkipOutro
 import com.remby.tv.settings.SubtitleStyle
 import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.doOnceAfterLayout
@@ -84,6 +87,7 @@ class PlayerActivity : Activity() {
         private const val E_SERIES = "series_id"
         private const val E_SERIES_TITLE = "series_title"
         private const val E_META = "meta"
+        private const val E_OUTRO = "outro_ms"
 
         const val TRACK_AUTO = -1
 
@@ -124,7 +128,7 @@ class PlayerActivity : Activity() {
         private const val HOLD_TIER_3_MS = 2_500L
         private const val HOLD_TIER_4_MS = 4_000L
 
-        private const val HINT_MS = 900L
+        private const val OUTRO_END_GAP_MS = 500L
         private const val WATCHDOG_MS = 30_000L
 
         private const val MAX_WATCHDOG_ROUNDS = 3
@@ -150,6 +154,7 @@ class PlayerActivity : Activity() {
             seriesId: String? = null,
             seriesTitle: String? = null,
             meta: String? = null,
+            outroMs: Long = 0L,
         ): Intent =
             Intent(context, PlayerActivity::class.java).apply {
                 putExtra(E_ID, itemId)
@@ -161,6 +166,7 @@ class PlayerActivity : Activity() {
                 putExtra(E_SERIES, seriesId)
                 putExtra(E_SERIES_TITLE, seriesTitle)
                 putExtra(E_META, meta)
+                putExtra(E_OUTRO, outroMs)
             }
     }
 
@@ -171,6 +177,8 @@ class PlayerActivity : Activity() {
     private lateinit var header: View
     private lateinit var tvHeaderTitle: TextView
     private lateinit var tvHeaderSub: TextView
+    private lateinit var btnAutoPlay: TextView
+    private lateinit var btnSkipOutro: TextView
     private lateinit var btnRestart: TextView
     private lateinit var controls: View
     private lateinit var tvTrackInfo: TextView
@@ -180,7 +188,6 @@ class PlayerActivity : Activity() {
     private lateinit var tvScrubHint: TextView
     private lateinit var rvEpisodes: RecyclerView
     private lateinit var episodeAdapter: EpisodeAdapter
-    private lateinit var tvHint: TextView
     private lateinit var tvError: TextView
     private lateinit var loadingPanel: View
     private lateinit var tvLoading: TextView
@@ -208,6 +215,10 @@ class PlayerActivity : Activity() {
     private var seriesId: String = ""
     private var seriesTitle: String = ""
     private var meta: String = ""
+    private var outroMetaMs: Long = 0L
+
+    private var episodes: List<BaseItem> = emptyList()
+    private var outroSkipped = false
 
     private var wantAudio: Int = TRACK_AUTO
     private var wantSub: Int = TRACK_AUTO
@@ -268,6 +279,8 @@ class PlayerActivity : Activity() {
         header = findViewById(R.id.header)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
         tvHeaderSub = findViewById(R.id.tvHeaderSub)
+        btnAutoPlay = findViewById(R.id.btnAutoPlay)
+        btnSkipOutro = findViewById(R.id.btnSkipOutro)
         btnRestart = findViewById(R.id.btnRestart)
         controls = findViewById(R.id.controls)
         tvTrackInfo = findViewById(R.id.tvTrackInfo)
@@ -276,7 +289,6 @@ class PlayerActivity : Activity() {
         seekBar = findViewById(R.id.seekBar)
         tvScrubHint = findViewById(R.id.tvScrubHint)
         rvEpisodes = findViewById(R.id.rvEpisodes)
-        tvHint = findViewById(R.id.tvHint)
         tvError = findViewById(R.id.tvError)
         loadingPanel = findViewById(R.id.loadingPanel)
         tvLoading = findViewById(R.id.tvLoading)
@@ -323,6 +335,12 @@ class PlayerActivity : Activity() {
         btnRestart.tvFocusScale(1.04f) { if (it) resetAutoHide() }
         btnRestart.setOnClickListener { restartFromStart() }
 
+        btnAutoPlay.tvFocusScale(1.04f) { if (it) resetAutoHide() }
+        btnAutoPlay.setOnClickListener { toggleAutoPlay() }
+        btnSkipOutro.tvFocusScale(1.04f) { if (it) resetAutoHide() }
+        btnSkipOutro.setOnClickListener { cycleSkipOutro() }
+        refreshHeaderChips()
+
         prepare()
         loadEpisodes()
     }
@@ -342,6 +360,7 @@ class PlayerActivity : Activity() {
         softLevel = 0
         scrubActive = false
         trackInfoApplied = false
+        episodes = emptyList()
         bindHeader()
         tvError.hide()
         hideLoading()
@@ -360,6 +379,8 @@ class PlayerActivity : Activity() {
         seriesId = intent?.getStringExtra(E_SERIES).orEmpty()
         seriesTitle = intent?.getStringExtra(E_SERIES_TITLE).orEmpty()
         meta = intent?.getStringExtra(E_META).orEmpty()
+        outroMetaMs = intent?.getLongExtra(E_OUTRO, 0L) ?: 0L
+        outroSkipped = false
     }
 
     private fun bindHeader() {
@@ -550,7 +571,6 @@ class PlayerActivity : Activity() {
                             reportStart()
                         }
                         if (seen) hideLoading()
-                        hideHint()
                     }
                     Player.STATE_BUFFERING -> {
                         val now = SystemClock.uptimeMillis()
@@ -573,7 +593,6 @@ class PlayerActivity : Activity() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
-                    hideHint()
                     hideLoading()
                     if (lastReportPaused == true) reportProgress(paused = false)
                 }
@@ -1009,6 +1028,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun applyEpisodes(list: List<BaseItem>) {
+        episodes = list
         episodeAdapter.submit(list, itemId)
         if (list.size > 1) rvEpisodes.show() else rvEpisodes.hide()
     }
@@ -1037,8 +1057,12 @@ class PlayerActivity : Activity() {
             return
         }
         reportStopped()
+        startEpisode(ep)
+    }
+
+    private fun startEpisode(ep: BaseItem, fromStart: Boolean = false) {
         hideControls()
-        val pos = resumePositionMs(
+        val pos = if (fromStart) 0L else resumePositionMs(
             serverTicks = ep.userData?.playbackPositionTicks ?: 0L,
             localTicks = App.repo.localPosition(ep.id),
             totalTicks = ep.runTimeTicks ?: 0L,
@@ -1114,6 +1138,7 @@ class PlayerActivity : Activity() {
             if (destroyed) return
             val p = player ?: return
             rememberPosition(p)
+            maybeSkipOutro(p)
             if (!controlsVisible) {
                 ui.postDelayed(this, UI_TICK_MS)
                 return
@@ -1141,6 +1166,19 @@ class PlayerActivity : Activity() {
         if (pos > 0) resumeMs = pos
     }
 
+    private fun maybeSkipOutro(p: Player) {
+        if (outroSkipped || !p.isPlaying || scrubActive || holdDir != 0) return
+        val dur = p.duration
+        val at = OutroSkip.thresholdMs(dur, outroMetaMs, App.session.skipOutroSec)
+        if (at <= 0L || p.currentPosition < at) return
+        outroSkipped = true
+        val end = (dur - OUTRO_END_GAP_MS).coerceAtLeast(0L)
+        lastSeekTargetMs = end
+        lastSeekIssuedAt = SystemClock.uptimeMillis()
+        seekPending = true
+        p.seekTo(end)
+    }
+
     private fun startUiTicker() {
         ui.removeCallbacks(uiTicker)
         ui.post(uiTicker)
@@ -1148,7 +1186,7 @@ class PlayerActivity : Activity() {
 
     private val autoHide = Runnable {
         if (!controlsVisible) return@Runnable
-        if (holdDir != 0 || scrubMoved || rvEpisodes.hasFocus() || btnRestart.hasFocus()) {
+        if (holdDir != 0 || scrubMoved || rvEpisodes.hasFocus() || headerFocused()) {
             resetAutoHide()
             return@Runnable
         }
@@ -1157,6 +1195,7 @@ class PlayerActivity : Activity() {
 
     private fun showControls() {
         controlsVisible = true
+        refreshHeaderChips()
         header.show()
         controls.show()
         resetAutoHide()
@@ -1179,6 +1218,26 @@ class PlayerActivity : Activity() {
         controls.hide()
     }
 
+    private fun headerFocused(): Boolean =
+        btnRestart.hasFocus() || btnAutoPlay.hasFocus() || btnSkipOutro.hasFocus()
+
+    private fun refreshHeaderChips() {
+        btnAutoPlay.text = if (App.session.autoPlayNext) "自动连播：开" else "自动连播：关"
+        btnSkipOutro.text = "跳过片尾：${SkipOutro.label(App.session.skipOutroSec)}"
+    }
+
+    private fun toggleAutoPlay() {
+        App.session.autoPlayNext = !App.session.autoPlayNext
+        refreshHeaderChips()
+        resetAutoHide()
+    }
+
+    private fun cycleSkipOutro() {
+        App.session.skipOutroSec = SkipOutro.next(App.session.skipOutroSec)
+        refreshHeaderChips()
+        resetAutoHide()
+    }
+
     private fun restartFromStart() {
         val p = player ?: return
         p.seekTo(0L)
@@ -1188,7 +1247,6 @@ class PlayerActivity : Activity() {
         seekPending = true
         scheduleSeekReport()
         hideControls()
-        showHint("从头播放")
     }
 
     private fun resetAutoHide() {
@@ -1260,7 +1318,6 @@ class PlayerActivity : Activity() {
         scheduleSeekReport()
 
         hideControls()
-        showHint("已跳到 ${formatDuration(target)}")
     }
 
     private fun cancelScrub() {
@@ -1269,7 +1326,6 @@ class PlayerActivity : Activity() {
         scrubMoved = false
         tvScrubHint.hide()
         restoreLivePosition()
-        showHint("已取消")
     }
 
     private fun restoreLivePosition() {
@@ -1351,23 +1407,7 @@ class PlayerActivity : Activity() {
         loadingPanel.hide()
     }
 
-    private fun showHint(text: String, durationMs: Long = HINT_MS) {
-        if (loadingVisible) return
-        tvHint.text = text
-        tvHint.show()
-        ui.removeCallbacks(hideHintRunnable)
-        ui.postDelayed(hideHintRunnable, durationMs)
-    }
-
-    private val hideHintRunnable = Runnable { tvHint.hide() }
-
-    private fun hideHint() {
-        ui.removeCallbacks(hideHintRunnable)
-        tvHint.hide()
-    }
-
     private fun showError(msg: String) {
-        hideHint()
         hideLoading()
         hideControls()
         runCatching { player?.pause() }
@@ -1459,7 +1499,6 @@ class PlayerActivity : Activity() {
         tvHoldPosition.text = formatDuration(pos)
         tvHoldDuration.text = if (dur > 0L) formatDuration(dur) else "--:--"
         holdBar.progress = progressFor(pos)
-        hideHint()
         if (holdPanel.visibility != View.VISIBLE) holdPanel.show()
     }
 
@@ -1519,6 +1558,14 @@ class PlayerActivity : Activity() {
                     btnRestart.performClick()
                     return true
                 }
+                if (btnAutoPlay.hasFocus()) {
+                    btnAutoPlay.performClick()
+                    return true
+                }
+                if (btnSkipOutro.hasFocus()) {
+                    btnSkipOutro.performClick()
+                    return true
+                }
                 if (rvEpisodes.hasFocus()) {
                     rvEpisodes.findFocus()?.performClick()
                     return true
@@ -1542,14 +1589,20 @@ class PlayerActivity : Activity() {
 
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
-                if (btnRestart.hasFocus()) return true
+                if (headerFocused()) {
+                    if (down) resetAutoHide()
+                    return super.dispatchKeyEvent(event)
+                }
                 if (down) onHorizontal(-1, event.repeatCount) else endHorizontal(-1)
                 return true
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (rvEpisodes.hasFocus()) return super.dispatchKeyEvent(event)
-                if (btnRestart.hasFocus()) return true
+                if (headerFocused()) {
+                    if (down) resetAutoHide()
+                    return super.dispatchKeyEvent(event)
+                }
                 if (down) onHorizontal(1, event.repeatCount) else endHorizontal(1)
                 return true
             }
@@ -1562,7 +1615,7 @@ class PlayerActivity : Activity() {
                 }
                 when {
                     rvEpisodes.hasFocus() -> seekBar.requestFocus()
-                    btnRestart.hasFocus() -> Unit
+                    headerFocused() -> Unit
                     else -> btnRestart.requestFocus()
                 }
                 resetAutoHide()
@@ -1575,7 +1628,7 @@ class PlayerActivity : Activity() {
                     showControls()
                     return true
                 }
-                if (btnRestart.hasFocus()) {
+                if (headerFocused()) {
                     seekBar.requestFocus()
                     resetAutoHide()
                     return true
@@ -1684,6 +1737,11 @@ class PlayerActivity : Activity() {
     private fun finishPlayed() {
         hideLoading()
         reportStopped()
+        val next = EpisodeQueue.next(episodes, itemId)
+        if (next != null && App.session.autoPlayNext) {
+            startEpisode(next, fromStart = true)
+            return
+        }
         toast("看完了")
         finish()
     }

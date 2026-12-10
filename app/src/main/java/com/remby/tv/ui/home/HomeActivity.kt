@@ -36,6 +36,7 @@ import com.remby.tv.net.LanBridge
 import com.remby.tv.settings.LanguagePref
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
+import com.remby.tv.settings.SkipOutro
 import com.remby.tv.settings.SourcePreset
 import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
@@ -1938,6 +1939,8 @@ class HomeActivity : Activity() {
         val hidden = App.session.hiddenLibraryCount
         val tabLabel = if (hidden > 0) "顶部标签（已隐藏 $hidden 个）" else "顶部标签"
         val labels = arrayOf(
+            "自动播放下一集：${App.autoPlayNextLabel}",
+            "跳过片尾：${App.skipOutroLabel}",
             "字幕：${App.subtitleModeLabel}",
             "字幕样式：${App.subtitleSize.label} / ${App.subtitleFont.label} / ${App.subtitleColor.label}",
             "默认音轨 / 字幕语言：${App.audioLangLabel} / ${App.subtitleLangLabel}",
@@ -1953,23 +1956,31 @@ class HomeActivity : Activity() {
                 dialog.dismiss()
                 when (which) {
                     0 -> {
+                        App.session.autoPlayNext = !App.session.autoPlayNext
+                        toast("自动播放下一集：${App.autoPlayNextLabel}")
+                        reopenSettings()
+                    }
+
+                    1 -> pickSkipOutro()
+
+                    2 -> {
                         App.session.subtitleMode = (App.session.subtitleMode + 1) % 3
                         toast("字幕：${App.subtitleModeLabel}")
                     }
 
-                    1 -> openSubtitleStyle()
+                    3 -> openSubtitleStyle()
 
-                    2 -> openLanguagePrefs()
+                    4 -> openLanguagePrefs()
 
-                    3 -> openTabVisibility()
+                    5 -> openTabVisibility()
 
-                    4 -> openTabOrder()
+                    6 -> openTabOrder()
 
-                    5 -> openLibraryDefaults()
+                    7 -> openLibraryDefaults()
 
-                    6 -> openAdvancedSettings()
+                    8 -> openAdvancedSettings()
 
-                    7 -> {
+                    9 -> {
                         App.session.logout()
                         App.repo.invalidate()
                         goLogin()
@@ -1978,6 +1989,30 @@ class HomeActivity : Activity() {
             }
             .setNegativeButton("关闭", null)
             .show()
+    }
+
+    private fun pickSkipOutro() {
+        val values = SkipOutro.steps
+        val current = values.indexOf(App.session.skipOutroSec).coerceAtLeast(0)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("跳过片尾")
+            .setSingleChoiceItems(
+                values.map { SkipOutro.label(it) }.toTypedArray(),
+                current,
+            ) { dialog, which ->
+                App.session.skipOutroSec = values[which]
+                dialog.dismiss()
+                toast("跳过片尾：${App.skipOutroLabel}")
+                reopenSettings()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun reopenSettings() {
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) openSettings()
+        }
     }
 
     private fun openLanguagePrefs() {
@@ -2196,6 +2231,8 @@ class HomeActivity : Activity() {
                 .append("（").append(App.subtitleSize.label)
                 .append(" / ").append(App.subtitleFont.label)
                 .append(" / ").append(App.subtitleColor.label).append("）\n")
+            append("自动连播：").append(App.autoPlayNextLabel)
+                .append("，跳过片尾：").append(App.skipOutroLabel).append('\n')
             append("默认语言：音轨 ").append(App.audioLangLabel)
                 .append("，字幕 ").append(App.subtitleLangLabel).append('\n')
             if (server != null) {

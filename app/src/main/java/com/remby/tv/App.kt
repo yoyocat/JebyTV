@@ -21,6 +21,7 @@ import com.remby.tv.data.Session
 import com.remby.tv.settings.LanguagePref
 import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
+import com.remby.tv.settings.SkipOutro
 import com.remby.tv.settings.SourcePreset
 import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
@@ -109,6 +110,12 @@ class App : Application(), ImageLoaderFactory {
                 2 -> "一直关"
                 else -> "自动（外语片开${subtitleLangLabel}）"
             }
+
+        val autoPlayNextLabel: String
+            get() = if (session.autoPlayNext) "开" else "关"
+
+        val skipOutroLabel: String
+            get() = SkipOutro.label(session.skipOutroSec)
 
         val detailPosterHeightPx: Int
             get() = posterPreset.detailHeight(runtimeProfile.posterMaxHeight(displayDensity))

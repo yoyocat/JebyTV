@@ -103,6 +103,14 @@ class Session(context: Context) {
             ?: PosterPreset.AUTO.name
         set(v) = sp.edit().putString("posterPreset", v).apply()
 
+    var autoPlayNext: Boolean
+        get() = sp.getBoolean("autoPlayNext", false)
+        set(v) = sp.edit().putBoolean("autoPlayNext", v).apply()
+
+    var skipOutroSec: Int
+        get() = sp.getInt("skipOutroSec", 0)
+        set(v) = sp.edit().putInt("skipOutroSec", v.coerceAtLeast(0)).apply()
+
     var lastItemId: String?
         get() = sp.getString("lastItemId", null)
         set(v) = sp.edit().putString("lastItemId", v).apply()

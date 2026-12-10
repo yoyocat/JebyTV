@@ -23,6 +23,7 @@ import coil.load
 import com.remby.tv.App
 import com.remby.tv.R
 import com.remby.tv.api.model.BaseItem
+import com.remby.tv.api.model.ChapterInfo
 import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.MediaStream
 import com.remby.tv.api.model.UserData
@@ -86,6 +87,7 @@ class DetailActivity : Activity() {
     private lateinit var tvMeta: TextView
     private lateinit var tvOverview: TextView
     private lateinit var btnPlay: TextView
+    private lateinit var btnNext: TextView
     private lateinit var btnRestart: TextView
     private lateinit var tvStatus: TextView
     private lateinit var tvPickVideo: TextView
@@ -121,6 +123,7 @@ class DetailActivity : Activity() {
         tvMeta = findViewById(R.id.tvMeta)
         tvOverview = findViewById(R.id.tvOverview)
         btnPlay = findViewById(R.id.btnPlay)
+        btnNext = findViewById(R.id.btnNext)
         btnRestart = findViewById(R.id.btnRestart)
         tvStatus = findViewById(R.id.tvStatus)
         tvPickVideo = findViewById(R.id.tvPickVideo)
@@ -141,6 +144,8 @@ class DetailActivity : Activity() {
 
         btnPlay.tvFocusScale(1.05f)
         btnPlay.setOnClickListener { play() }
+        btnNext.tvFocusScale(1.05f)
+        btnNext.setOnClickListener { playNext() }
         btnRestart.tvFocusScale(1.05f)
         btnRestart.setOnClickListener { play(fromStart = true) }
         tvPickVideo.setOnClickListener { pickSource() }
@@ -592,6 +597,29 @@ class DetailActivity : Activity() {
         val pos = positionMs(it)
         btnPlay.text = playButtonText(pos)
         if (pos > RESTART_MIN_MS) btnRestart.show() else btnRestart.hide()
+        if (isFinished(it) && nextEpisodeOf(it) != null) btnNext.show() else btnNext.hide()
+    }
+
+    private fun isFinished(it: BaseItem): Boolean {
+        if (it.userData?.played == true) return true
+        val local = App.repo.localPlayback(it.id)
+        val total = (it.runTimeTicks ?: 0L).takeIf { it > 0L } ?: local?.second ?: 0L
+        if (total <= 0L) return false
+        val ticks = local?.first ?: it.userData?.playbackPositionTicks ?: 0L
+        return ticks >= total * 95 / 100
+    }
+
+    private fun nextEpisodeOf(it: BaseItem): BaseItem? {
+        if (!it.isEpisode) return null
+        val index = episodeAdapter.indexOfId(it.id)
+        if (index < 0) return null
+        return episodeAdapter.itemAt(index + 1)
+    }
+
+    private fun playNext() {
+        val cur = item ?: return
+        val next = nextEpisodeOf(cur) ?: return
+        openEpisode(next)
     }
 
     private fun loadEpisodes(it: BaseItem) {
@@ -624,6 +652,7 @@ class DetailActivity : Activity() {
         tvEpisodeLabel.text = "选集　共${list.size}集"
         episodeAdapter.submit(list, currentId)
         applyLocalProgressToRow()
+        item?.let { refreshPlayButtons(it) }
         if (!resolveCurrent()) scrollRowTo(currentId)
     }
 
@@ -646,6 +675,7 @@ class DetailActivity : Activity() {
                 startMs = pos,
                 seriesId = ep.seriesId,
                 seriesTitle = ep.seriesName,
+                outroMs = outroFor(ep),
             )
         )
     }
@@ -724,8 +754,32 @@ class DetailActivity : Activity() {
                 seriesId = it.seriesId,
                 seriesTitle = it.seriesName,
                 meta = metaLine(it),
+                outroMs = outroStartMs(it),
             )
         )
+    }
+
+    private fun outroFor(ep: BaseItem): Long {
+        val cur = item
+        return if (cur != null && cur.id == ep.id) outroStartMs(cur) else outroStartMs(ep)
+    }
+
+    private fun outroStartMs(it: BaseItem): Long {
+        val total = it.runTimeTicks?.ticksToMs() ?: 0L
+        val chapter = it.chapters.orEmpty().firstOrNull { c -> isCreditsChapter(c, total) }
+            ?: return 0L
+        return chapter.startPositionTicks.ticksToMs().coerceAtLeast(0L)
+    }
+
+    private fun isCreditsChapter(chapter: ChapterInfo, totalMs: Long): Boolean {
+        val start = chapter.startPositionTicks.ticksToMs()
+        if (start <= 0L) return false
+        if (totalMs > 0L && start < totalMs / 2) return false
+        if (chapter.markerType.equals("CreditsStart", true)) return true
+        val name = chapter.name.orEmpty().lowercase(Locale.US)
+        if (name.isEmpty() || name.contains("opening")) return false
+        return name.contains("片尾") || name.contains("结尾") ||
+            name.contains("credits") || name.contains("outro")
     }
 
     private fun metaLine(item: BaseItem): String {

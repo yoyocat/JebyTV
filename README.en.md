@@ -55,6 +55,7 @@ Automatic source, audio track and subtitle selection — a few presses on the re
 - **Automatic source picking**: scores by codec, resolution, bit depth, audio track, bitrate, container and direct-play support; Chinese audio is preferred, and sources with unknown stream information drop straight to the bottom. Settings offer Balanced / Quality First / Speed First.
 - **Automatic decoder fallback**: hardware first (`EXTENSION_RENDERER_MODE_ON`), then FFmpeg software decoding, then the next source; no "choose a decoder" dialog at any point.
 - **Progress sync**: reports on start, pause, seek and stop instead of polling on a timer. The detail page refreshes progress on return.
+- **Next episode and credits skip**: after an episode ends, "Play next episode" sits next to the play button on the detail page; auto-play can be enabled in settings. Credits are skipped from chapter metadata when available, otherwise by the configured seconds (off / 15–120 s); both are adjustable from the player's top bar.
 - **Large-screen layout**: 4K and 8K panels are classified by dp width, so a low-density set that reports `density=1.0` gets larger cards and recomputed column counts instead of shrinking into a corner; posters are requested at a resolution that follows screen density, so 8K does not get a blurry upscale. Interface density can be overridden in settings.
 - **Diagnosable**: playback failures are classified as network / renderer / format / audio output; Settings shows device capabilities, runtime parameters, screen metrics, the active preset and recent failures.
 - **Adaptive performance**: probes memory and decoding capability at startup and picks cache and playback parameters on its own, with no configuration profile to choose.
@@ -152,7 +153,7 @@ The output is at `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`, al
 1. Install the APK on the TV and open it.
 2. Enter the server address, username and password; or scan the QR code on screen with a phone (phone and TV must be on the same LAN). The server type is detected automatically, so there is nothing to choose.
 3. If the server enforces a device whitelist, send the **Device ID** shown on screen to the server administrator for authorization; unauthorized calls return `403 invalid device identity`. The Device ID is generated per machine (16 hex digits) and is shown directly in the error on the first failed login.
-4. Settings can switch interface density, source strategy, poster sharpness, subtitle strategy, top tabs, default audio / subtitle language and DeviceId. Advanced options all live in a submenu, keeping the home screen minimal.
+4. Settings can switch interface density, source strategy, poster sharpness, subtitle strategy, auto-play next episode, credits skip, top tabs, default audio / subtitle language and DeviceId. Advanced options all live in a submenu, keeping the home screen minimal.
 
 ---
 

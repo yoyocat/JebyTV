@@ -32,6 +32,7 @@ data class BaseItem(
     @SerialName("Container") val container: String? = null,
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Double? = null,
     @SerialName("CollectionType") val collectionType: String? = null,
+    @SerialName("Chapters") val chapters: List<ChapterInfo>? = null,
 ) {
     val isEpisode: Boolean get() = type.equals("Episode", true)
     val isPlayableType: Boolean
@@ -62,6 +63,13 @@ data class UserData(
     @SerialName("Played") val played: Boolean = false,
     @SerialName("PlayedPercentage") val playedPercentage: Double? = null,
     @SerialName("UnplayedItemCount") val unplayedItemCount: Int? = null,
+)
+
+@Serializable
+data class ChapterInfo(
+    @SerialName("StartPositionTicks") val startPositionTicks: Long = 0L,
+    @SerialName("Name") val name: String? = null,
+    @SerialName("MarkerType") val markerType: String? = null,
 )
 
 @Serializable
