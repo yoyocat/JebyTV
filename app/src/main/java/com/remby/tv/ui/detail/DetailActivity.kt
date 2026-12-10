@@ -31,6 +31,7 @@ import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.data.SubtitlePolicy
 import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.dp
@@ -380,7 +381,7 @@ class DetailActivity : Activity() {
         tvPickAudio.alpha = if (multiAudio) 1f else 0.55f
 
         if (!userPickedSub) {
-            subOrdinal = autoSubtitleOrdinal(audios, subs)
+            subOrdinal = autoSubtitleOrdinal(audios.getOrNull(audioOrdinal)?.language, subs)
         }
         val sub = subs.getOrNull(subOrdinal)
         tvPickSubtitle.text = getString(R.string.home_diag_subtitle) + subChipLabel(sub)
@@ -389,13 +390,11 @@ class DetailActivity : Activity() {
         tvPickSubtitle.alpha = if (hasSubs) 1f else 0.55f
     }
 
-    private fun autoSubtitleOrdinal(audios: List<MediaStream>, subs: List<MediaStream>): Int {
+    private fun autoSubtitleOrdinal(audioLang: String?, subs: List<MediaStream>): Int {
         if (subs.isEmpty()) return -1
         val mode = App.session.subtitleMode
         if (mode == 2) return -1
-        val audioMatches =
-            audios.getOrNull(audioOrdinal)?.let { LangPrefs.matchesStream(it, App.audioLang) } == true
-        if (mode == 0 && audioMatches) return -1
+        if (mode == 0 && !SubtitlePolicy.autoOpens(audioLang, App.subtitleLang)) return -1
         val idx = subs.indexOfFirst { LangPrefs.matchesStream(it, App.subtitleLang) }
         return if (idx >= 0) idx else if (mode == 1) 0 else -1
     }

@@ -39,6 +39,7 @@ import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.data.SubtitlePolicy
 import com.remby.tv.player.BufferPlan
 import com.remby.tv.player.Diagnostics
 import com.remby.tv.player.EpisodeQueue
@@ -714,9 +715,8 @@ class PlayerActivity : Activity() {
         val p = engine?.player ?: return
         val currentAudio = engine?.selectedAudioFormat
 
-        val audioMatches = if (wantAudio >= 0) {
+        if (wantAudio >= 0) {
             applyTrackPick(p, C.TRACK_TYPE_AUDIO, wantAudio)
-            LangPrefs.matches(currentAudio?.language, App.audioLang)
         } else {
             applyPreferredAudio(p, currentAudio, App.audioLang)
         }
@@ -724,7 +724,7 @@ class PlayerActivity : Activity() {
         when {
             wantSub == SUB_OFF -> disableSubtitles(p)
             wantSub >= 0 -> applyTrackPick(p, C.TRACK_TYPE_TEXT, wantSub)
-            else -> applySubtitleDecision(p, audioMatches)
+            else -> applySubtitleDecision(p)
         }
         refreshTrackInfo()
     }
@@ -810,10 +810,12 @@ class PlayerActivity : Activity() {
         }
     }
 
-    private fun applySubtitleDecision(p: Player, audioMatches: Boolean) {
+    private fun applySubtitleDecision(p: Player) {
         val mode = App.session.subtitleMode
         if (mode == 2) return
-        if (mode == 0 && audioMatches) return
+        if (mode == 0 && !SubtitlePolicy.autoOpens(engine?.selectedAudioFormat?.language, App.subtitleLang)) {
+            return
+        }
 
         val lang = App.subtitleLang
         val ref = findTextTrack(p, lang) ?: return
