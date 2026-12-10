@@ -307,7 +307,7 @@ class PlayerActivity : Activity() {
         readIntent(intent)
 
         if (itemId.isEmpty()) {
-            showError("参数错误")
+            showError(getString(R.string.player_param_error))
             return
         }
 
@@ -437,12 +437,12 @@ class PlayerActivity : Activity() {
 
     private fun prepare() {
         prepareJob?.cancel()
-        showLoading("正在打开…")
+        showLoading(getString(R.string.player_opening))
         prepareJob = scope.launch {
             try {
                 val uid = App.session.userId
                 if (uid.isNullOrEmpty()) {
-                    showError("登录状态失效，请回首页重新登录")
+                    showError(getString(R.string.login_expired))
                     return@launch
                 }
                 val info = withContext(Dispatchers.IO) {
@@ -456,7 +456,7 @@ class PlayerActivity : Activity() {
                 playSessionId = info.playSessionId
                 val list = info.mediaSources.orEmpty()
                 if (list.isEmpty()) {
-                    showError("这部片子暂时播不了\n换一部试试吧")
+                    showError(getString(R.string.player_fail_unknown))
                     return@launch
                 }
                 sources = list
@@ -508,12 +508,12 @@ class PlayerActivity : Activity() {
     private fun startSource() {
         val src = sources.getOrNull(sourceIndex)
         if (src == null) {
-            showError("这部片子暂时播不了\n换一部试试吧")
+            showError(getString(R.string.player_fail_unknown))
             return
         }
         val url = sourceUrl(src)
         if (url.isEmpty()) {
-            escalate("没有播放地址")
+            escalate(getString(R.string.player_no_url))
             return
         }
 
@@ -522,7 +522,7 @@ class PlayerActivity : Activity() {
         renderedThisSource = false
         App.markPlaying(itemId, src.id)
 
-        showLoading(if (softLevel > 0) "正在换一种解码方式…" else "正在打开…")
+        showLoading(if (softLevel > 0) getString(R.string.player_switching_decoder) else getString(R.string.player_opening))
         Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel ${url.substringBefore('?')}")
 
         val newEngine = buildEngine(src)
@@ -584,7 +584,7 @@ class PlayerActivity : Activity() {
                             seekLoading -> SEEK_PANEL_MS
                             else -> REBUFFER_PANEL_MS
                         }
-                        if (!gestureSeeking()) showLoading("正在缓冲…", delay)
+                        if (!gestureSeeking()) showLoading(getString(R.string.player_buffering), delay)
                     }
                     Player.STATE_ENDED -> finishPlayed()
                     else -> Unit
@@ -866,7 +866,7 @@ class PlayerActivity : Activity() {
                 when {
                     LangPrefs.matches(f.language, App.audioLang) -> App.audioLangLabel
                     !f.label.isNullOrEmpty() -> f.label!!
-                    f.language.isNullOrEmpty() -> "原声"
+                    f.language.isNullOrEmpty() -> getString(R.string.player_audio_original)
                     else -> f.language!!.uppercase()
                 }
             )
@@ -877,7 +877,7 @@ class PlayerActivity : Activity() {
                 when {
                     LangPrefs.matches(f.language, App.subtitleLang) -> App.subtitleLangLabel
                     !f.label.isNullOrEmpty() -> f.label!!
-                    else -> "字幕"
+                    else -> getString(R.string.detail_subtitle)
                 }
             )
         }
@@ -907,20 +907,20 @@ class PlayerActivity : Activity() {
         when {
             httpCode == 403 -> {
                 Diagnostics.record("http 403", FailureKind.SOURCE, sourceIndex, softLevel)
-                showError("这台电视没有播放权限\n设备 ID：${App.session.deviceId}")
+                showError(getString(R.string.player_device_denied, App.session.deviceId))
                 return
             }
             httpCode == 404 -> {
                 Diagnostics.record("http 404", FailureKind.SOURCE, sourceIndex, softLevel)
-                showError("服务器上找不到这个视频")
+                showError(getString(R.string.player_source_missing))
                 return
             }
             httpCode != null && httpCode in 500..599 -> {
                 if (sources.size > 1) {
-                    escalate("服务器出错，换个片源", FailureKind.NETWORK)
+                    escalate(getString(R.string.player_server_error), FailureKind.NETWORK)
                 } else {
                     Diagnostics.record("http $httpCode", FailureKind.NETWORK, sourceIndex, softLevel)
-                    showError("服务器忙，稍后再试")
+                    showError(getString(R.string.player_server_busy))
                 }
                 return
             }
@@ -971,7 +971,7 @@ class PlayerActivity : Activity() {
         val p = player ?: return@Runnable
 
         if (p.playbackState == Player.STATE_BUFFERING && p.isLoading) {
-            updateLoadingText("网络有点慢，正在继续加载…")
+            updateLoadingText(getString(R.string.home_slow_network))
             ui.postDelayed(watchdog, WATCHDOG_MS)
             return@Runnable
         }
@@ -992,7 +992,7 @@ class PlayerActivity : Activity() {
             }
 
             else ->
-                updateLoadingText("网络有点慢，正在继续加载…")
+                updateLoadingText(getString(R.string.home_slow_network))
         }
     }
 
@@ -1222,8 +1222,8 @@ class PlayerActivity : Activity() {
         btnRestart.hasFocus() || btnAutoPlay.hasFocus() || btnSkipOutro.hasFocus()
 
     private fun refreshHeaderChips() {
-        btnAutoPlay.text = if (App.session.autoPlayNext) "自动连播：开" else "自动连播：关"
-        btnSkipOutro.text = "跳过片尾：${SkipOutro.label(App.session.skipOutroSec)}"
+        btnAutoPlay.text = if (App.session.autoPlayNext) getString(R.string.player_autoplay_on) else getString(R.string.player_autoplay_off)
+        btnSkipOutro.text = getString(R.string.home_skip_item, SkipOutro.label(App.session.skipOutroSec))
     }
 
     private fun toggleAutoPlay() {
@@ -1291,12 +1291,16 @@ class PlayerActivity : Activity() {
         if (dur > 0L) slideProgressTo(progressFor(scrubTargetMs))
 
         val delta = scrubDelta()
-        val nav = if (episodeAdapter.itemCount > 0) "下键选集　" else ""
         tvScrubHint.text = if (!scrubMoved || kotlin.math.abs(delta) < 1_000L) {
-            "左右键调整位置　${nav}返回关闭"
+            if (episodeAdapter.itemCount > 0) getString(R.string.player_scrub_hint_eps)
+            else getString(R.string.player_scrub_hint)
         } else {
             val sign = if (delta > 0) "+" else "-"
-            "$sign${formatDuration(kotlin.math.abs(delta))}　OK 跳转　返回取消"
+            getString(
+                R.string.player_scrub_hint_move,
+                sign,
+                formatDuration(kotlin.math.abs(delta)),
+            )
         }
         tvScrubHint.show()
     }
@@ -1491,8 +1495,8 @@ class PlayerActivity : Activity() {
 
     private fun showHoldPanel() {
         val holding = SystemClock.uptimeMillis() - holdStartAt >= HOLD_DELAY_MS
-        tvHoldTitle.text = if (holdDir < 0) "快退" else "快进"
-        tvHoldHint.text = if (holding) "松开确认　继续按住加速" else "继续点按加速"
+        tvHoldTitle.text = if (holdDir < 0) getString(R.string.player_rewind) else getString(R.string.player_forward)
+        tvHoldHint.text = if (holding) getString(R.string.player_release_confirm) else getString(R.string.player_keep_tapping)
         val p = player ?: return
         val pos = if (holdTargetMs >= 0L) holdTargetMs else livePositionMs(p)
         val dur = p.duration
@@ -1528,7 +1532,7 @@ class PlayerActivity : Activity() {
         hideHoldPanel()
         val p = player
         if (firstFrameSeen && p != null && p.playbackState == Player.STATE_BUFFERING) {
-            showLoading("正在缓冲…", REBUFFER_PANEL_MS)
+            showLoading(getString(R.string.player_buffering), REBUFFER_PANEL_MS)
         }
     }
 
@@ -1742,15 +1746,15 @@ class PlayerActivity : Activity() {
             startEpisode(next, fromStart = true)
             return
         }
-        toast("看完了")
+        toast(getString(R.string.player_finished))
         finish()
     }
 
     private fun friendly(e: Throwable): String = when {
-        e is EmbyException && e.isDeviceRejected -> "这台电视没有播放权限\n设备 ID：${App.session.deviceId}"
+        e is EmbyException && e.isDeviceRejected -> getString(R.string.player_device_denied, App.session.deviceId)
         e is EmbyException -> e.message
-        e is java.net.SocketTimeoutException -> "连不上服务器，检查一下网络"
-        e is java.net.UnknownHostException -> "找不到服务器，检查一下网络"
-        else -> "打开失败：${e.message ?: e.javaClass.simpleName}"
+        e is java.net.SocketTimeoutException -> getString(R.string.player_no_network)
+        e is java.net.UnknownHostException -> getString(R.string.home_host_not_found)
+        else -> getString(R.string.player_open_failed, e.message ?: e.javaClass.simpleName)
     }
 }

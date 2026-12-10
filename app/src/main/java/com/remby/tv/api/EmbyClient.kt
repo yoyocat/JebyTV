@@ -1,5 +1,7 @@
 package com.remby.tv.api
 
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -158,13 +160,13 @@ class EmbyException(
         fun from(status: Int, body: String): EmbyException {
             val msg = when {
                 status == 403 && body.contains("device identity", true) ->
-                    "这台电视没有播放权限，请联系服务商开通设备。"
-                status == 401 -> "登录已过期，请重新登录。"
-                status == 403 -> "没有权限访问这个内容。"
-                status == 404 -> "服务器上找不到这个视频。"
-                status == 400 -> "服务器拒绝了这次请求，检查一下服务器地址。"
-                status in 500..599 -> "服务器忙，稍等一下再试。"
-                else -> "网络请求失败（$status）。"
+                    Strings.get(R.string.err_device)
+                status == 401 -> Strings.get(R.string.err_http_401)
+                status == 403 -> Strings.get(R.string.err_http_403)
+                status == 404 -> Strings.get(R.string.err_http_404)
+                status == 400 -> Strings.get(R.string.err_http_400)
+                status in 500..599 -> Strings.get(R.string.err_http_5xx)
+                else -> Strings.get(R.string.err_http_other, status)
             }
             return EmbyException(status, body, msg)
         }

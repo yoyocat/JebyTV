@@ -121,9 +121,9 @@ class LoginActivity : Activity() {
                 if (p.isNotEmpty()) etPass.setText(p)
 
                 if (busy) {
-                    setStatus("正在登录…")
+                    setStatus(getString(R.string.login_signing_in))
                 } else {
-                    toast("手机上填的账号已同步，正在登录")
+                    toast(getString(R.string.login_synced))
                     doLogin()
                 }
             }
@@ -179,26 +179,26 @@ class LoginActivity : Activity() {
         val pass = etPass.text.toString()
 
         if (server.isEmpty()) {
-            setStatus("请填写服务器地址")
+            setStatus(getString(R.string.login_need_server))
             etServer.requestFocus()
             etServer.showIme(0L)
             return
         }
         if (user.isEmpty()) {
-            setStatus("请填写用户名")
+            setStatus(getString(R.string.login_need_user))
             etUser.requestFocus()
             etUser.showIme(0L)
             return
         }
         if (pass.isEmpty()) {
-            setStatus("请填写密码")
+            setStatus(getString(R.string.login_need_password))
             etPass.requestFocus()
             etPass.showIme(0L)
             return
         }
 
         etPass.hideIme()
-        setBusy(true, "正在连接服务器…")
+        setBusy(true, getString(R.string.login_connecting))
 
         scope.launch {
             try {
@@ -209,7 +209,7 @@ class LoginActivity : Activity() {
                         token = null,
                         deviceId = deviceId,
                     )
-                    withContext(Dispatchers.Main) { setStatus("正在登录…") }
+                    withContext(Dispatchers.Main) { setStatus(getString(R.string.login_signing_in)) }
                     val api = MediaServerFactory.create(
                         kind = kind,
                         baseUrl = server,
@@ -220,7 +220,7 @@ class LoginActivity : Activity() {
                     val token = auth.accessToken
                     val uid = auth.user?.id
                     if (token.isNullOrEmpty() || uid.isNullOrEmpty()) {
-                        throw IllegalStateException("服务器没有返回登录凭证")
+                        throw IllegalStateException(getString(R.string.login_no_token))
                     }
                     var deviceNote: String? = null
                     runCatching { api.resume(uid, 1) }.onFailure { e ->
@@ -234,10 +234,10 @@ class LoginActivity : Activity() {
                 App.repo.invalidate()
 
                 if (deviceNote != null) {
-                    setBusy(false, "$deviceNote\n设备 ID：${App.session.deviceId}")
+                    setBusy(false, getString(R.string.login_device_note, deviceNote, App.session.deviceId))
                     btnLogin.postDelayed({ goHome() }, 1600L)
                 } else {
-                    setBusy(false, "登录成功")
+                    setBusy(false, getString(R.string.login_ok))
                     goHome()
                 }
             } catch (e: Throwable) {
@@ -255,7 +255,7 @@ class LoginActivity : Activity() {
 
     private fun setBusy(value: Boolean, text: String) {
         busy = value
-        btnLogin.text = if (value) "正在登录…" else "登录"
+        btnLogin.text = if (value) getString(R.string.login_signing_in) else getString(R.string.login_action)
         btnLogin.alpha = if (value) 0.55f else 1f
         if (value) pbStatus.show() else pbStatus.hide()
         setStatus(text)
@@ -267,11 +267,11 @@ class LoginActivity : Activity() {
     }
 
     private fun friendlyError(e: Throwable): String = when {
-        e is EmbyException && e.status == 401 -> "用户名或密码不对"
+        e is EmbyException && e.status == 401 -> getString(R.string.login_bad_credentials)
         e is EmbyException -> e.message
-        e is java.net.UnknownHostException -> "找不到服务器，检查地址和网络"
-        e is java.net.SocketTimeoutException -> "连不上服务器，检查网络"
-        e is javax.net.ssl.SSLException -> "安全连接失败，检查网络或服务器地址"
-        else -> "登录失败：${e.message ?: e.javaClass.simpleName}"
+        e is java.net.UnknownHostException -> getString(R.string.login_host_not_found)
+        e is java.net.SocketTimeoutException -> getString(R.string.login_no_route)
+        e is javax.net.ssl.SSLException -> getString(R.string.login_tls_failed)
+        else -> getString(R.string.login_failed, e.message ?: e.javaClass.simpleName)
     }
 }

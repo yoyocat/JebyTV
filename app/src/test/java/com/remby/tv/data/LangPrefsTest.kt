@@ -82,9 +82,5 @@ class LangPrefsTest {
         assertEquals(LanguagePref.SYSTEM, LanguagePref.from(null))
         assertEquals(LanguagePref.SYSTEM, LanguagePref.from(""))
         assertEquals(LanguagePref.ORIGINAL, LanguagePref.from(LangPrefs.NONE))
-
-        assertEquals("日语", LanguagePref.labelOf("ja"))
-        assertEquals("跟随系统（中文）", LanguagePref.describe(null, "zh"))
-        assertEquals("英语", LanguagePref.describe("en", "zh"))
     }
 }

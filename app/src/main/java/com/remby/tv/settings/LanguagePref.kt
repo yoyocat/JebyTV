@@ -1,19 +1,25 @@
 package com.remby.tv.settings
 
-enum class LanguagePref(val label: String, val code: String) {
-    SYSTEM("跟随系统", ""),
-    ORIGINAL("不指定", "none"),
-    CHINESE("中文", "zh"),
-    ENGLISH("英语", "en"),
-    JAPANESE("日语", "ja"),
-    KOREAN("韩语", "ko"),
-    FRENCH("法语", "fr"),
-    GERMAN("德语", "de"),
-    SPANISH("西班牙语", "es"),
-    ITALIAN("意大利语", "it"),
-    PORTUGUESE("葡萄牙语", "pt"),
-    RUSSIAN("俄语", "ru"),
+import androidx.annotation.StringRes
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
+
+enum class LanguagePref(@StringRes private val labelRes: Int, val code: String) {
+    SYSTEM(R.string.lang_system, ""),
+    ORIGINAL(R.string.lang_original, "none"),
+    CHINESE(R.string.lang_zh, "zh"),
+    ENGLISH(R.string.lang_en, "en"),
+    JAPANESE(R.string.lang_ja, "ja"),
+    KOREAN(R.string.lang_ko, "ko"),
+    FRENCH(R.string.lang_fr, "fr"),
+    GERMAN(R.string.lang_de, "de"),
+    SPANISH(R.string.lang_es, "es"),
+    ITALIAN(R.string.lang_it, "it"),
+    PORTUGUESE(R.string.lang_pt, "pt"),
+    RUSSIAN(R.string.lang_ru, "ru"),
     ;
+
+    val label: String get() = Strings.get(labelRes)
 
     companion object {
 
@@ -26,6 +32,10 @@ enum class LanguagePref(val label: String, val code: String) {
         }
 
         fun describe(code: String?, systemCode: String): String =
-            if (code.isNullOrEmpty()) "${SYSTEM.label}（${labelOf(systemCode)}）" else labelOf(code)
+            if (code.isNullOrEmpty()) {
+                Strings.get(R.string.lang_follow_with, SYSTEM.label, labelOf(systemCode))
+            } else {
+                labelOf(code)
+            }
     }
 }

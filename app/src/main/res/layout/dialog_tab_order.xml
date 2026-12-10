@@ -14,7 +14,7 @@
         android:id="@+id/tvOrderTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="标签顺序"
+        android:text="@string/tab_order_title"
         android:textColor="@color/text_primary"
         android:textSize="22sp"
         android:textStyle="bold" />
@@ -23,7 +23,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="常用的排前面。这里排第 1 的，就是标签条上搜索/首页之后的第一个。"
+        android:text="@string/tab_order_desc"
         android:textColor="@color/text_dim"
         android:textSize="15sp" />
 
@@ -45,7 +45,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:text="↑ ↓ 选择    ← → 挪一格    OK 保存    返回 取消"
+        android:text="@string/tab_order_hint"
         android:textColor="@color/text_dim"
         android:textSize="15sp" />
 

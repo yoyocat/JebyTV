@@ -96,7 +96,7 @@ class EpisodeAdapter(
         ) {
             onFocusHolder = { onFocus(item) }
 
-            tvNumber.text = episodeNumberLabel(item).ifEmpty { "第 ? 集" }
+            tvNumber.text = episodeNumberLabel(item).ifEmpty { itemView.context.getString(R.string.detail_episode_unknown) }
             tvNumber.setTextColor(
                 itemView.context.getColor(if (current) R.color.accent else R.color.text_primary),
             )

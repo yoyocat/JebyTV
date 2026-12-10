@@ -39,7 +39,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="正在缓冲…"
+            android:text="@string/player_buffering"
             android:textColor="@color/text_primary"
             android:textSize="20sp" />
     </LinearLayout>
@@ -102,7 +102,7 @@
             android:gravity="center"
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
-            android:text="自动连播：关"
+            android:text="@string/player_autoplay_off"
             android:textColor="@color/btn_text"
             android:textSize="19sp" />
 
@@ -117,7 +117,7 @@
             android:gravity="center"
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
-            android:text="跳过片尾：关"
+            android:text="@string/player_skip_outro_off"
             android:textColor="@color/btn_text"
             android:textSize="19sp" />
 
@@ -133,7 +133,7 @@
             android:minWidth="176dp"
             android:paddingLeft="32dp"
             android:paddingRight="32dp"
-            android:text="从头播放"
+            android:text="@string/detail_restart"
             android:textColor="@color/btn_text"
             android:textSize="20sp" />
     </LinearLayout>
@@ -250,7 +250,7 @@
             android:id="@+id/tvHoldTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="快进"
+            android:text="@string/player_forward"
             android:textColor="@color/accent"
             android:textSize="22sp" />
 
@@ -296,7 +296,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="松开确认　继续按住加速"
+            android:text="@string/player_release_confirm"
             android:textColor="@color/text_secondary"
             android:textSize="16sp" />
     </LinearLayout>

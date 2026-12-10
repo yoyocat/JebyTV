@@ -86,7 +86,7 @@ class FilterDialog(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 ).apply { rightMargin = dp(8) }
-                text = if (s.multi) s.name + "·多选" else s.name
+                text = if (s.multi) s.name + context.getString(R.string.filter_multi) else s.name
                 isSelected = i == sectionIdx
             }
             rowTabs.addView(tv)
@@ -95,7 +95,7 @@ class FilterDialog(
 
     private fun renderValues(keepFocus: Boolean) {
         val s = sections[sectionIdx]
-        tvTitle.text = "筛选 · " + s.name + "：" + valueSummary(s)
+        tvTitle.text = context.getString(R.string.filter_title_value, s.name, valueSummary(s))
 
         listValues.removeAllViews()
         val rows = ArrayList<TextView>(s.options.size)
@@ -133,9 +133,10 @@ class FilterDialog(
     private fun valueSummary(s: Section): String {
         val checked = s.options.filter { it.checked }
         return when {
-            checked.isEmpty() -> "全部"
+            checked.isEmpty() -> context.getString(R.string.common_all)
             checked.size <= 3 -> checked.joinToString(" + ") { it.label }
-            else -> checked.take(2).joinToString(" + ") { it.label } + " 等 ${checked.size} 项"
+            else -> checked.take(2).joinToString(" + ") { it.label } +
+                context.getString(R.string.filter_checked, checked.size)
         }
     }
 
@@ -171,86 +172,88 @@ class FilterDialog(
     private fun dp(v: Int): Int =
         (v * context.resources.displayMetrics.density + 0.5f).toInt()
 
-    private companion object {
+    private fun buildSections(f: LibraryFilter, genres: List<String>): List<Section> {
+        val now = Calendar.getInstance().get(Calendar.YEAR)
 
-        val PLAYED = listOf("" to "全部", "IsUnplayed" to "没看过", "IsPlayed" to "看过的")
-
-        val LANGS = listOf(
-            "" to "全部",
-            "chi" to "中文",
-            "eng" to "英语",
-            "jpn" to "日语",
-            "kor" to "韩语",
+        val playedOpts = listOf(
+            "" to context.getString(R.string.common_all),
+            "IsUnplayed" to context.getString(R.string.home_filter_unwatched),
+            "IsPlayed" to context.getString(R.string.home_filter_watched),
         )
 
-        private const val YEARS_BACK = 20
+        val played = Section(
+            context.getString(R.string.filter_watch_section), multi = false,
+            playedOpts.map { (v, label) -> Option(label, f.played == v, f.copy(played = v)) },
+        )
 
-        fun buildSections(f: LibraryFilter, genres: List<String>): List<Section> {
-            val now = Calendar.getInstance().get(Calendar.YEAR)
-
-            val played = Section(
-                "观看", multi = false,
-                PLAYED.map { (v, label) -> Option(label, f.played == v, f.copy(played = v)) },
+        val genreOpts = ArrayList<Option>(genres.size + 1)
+        genreOpts.add(Option(context.getString(R.string.common_all), f.genres.isEmpty(), f.copy(genres = emptySet())))
+        genres.forEach { g ->
+            val has = g in f.genres
+            genreOpts.add(
+                Option(g, has, f.copy(genres = if (has) f.genres - g else f.genres + g)),
             )
-
-            val genreOpts = ArrayList<Option>(genres.size + 1)
-            genreOpts.add(Option("全部", f.genres.isEmpty(), f.copy(genres = emptySet())))
-            genres.forEach { g ->
-                val has = g in f.genres
-                genreOpts.add(
-                    Option(g, has, f.copy(genres = if (has) f.genres - g else f.genres + g)),
-                )
-            }
-            val genre = Section("类型", multi = true, genreOpts)
-
-            val yearOpts = ArrayList<Option>(YEARS_BACK + 3)
-            yearOpts.add(
-                Option(
-                    "全部",
-                    f.year == 0 && f.beforeYear == 0 && f.recentMonths == 0,
-                    f.copy(year = 0, beforeYear = 0, recentMonths = 0),
-                ),
-            )
-            yearOpts.add(
-                Option(
-                    "最近 12 个月",
-                    f.recentMonths == 12,
-                    f.copy(year = 0, beforeYear = 0, recentMonths = 12),
-                ),
-            )
-            for (y in now downTo now - YEARS_BACK + 1) {
-                yearOpts.add(
-                    Option(
-                        "$y 年",
-                        f.year == y && f.recentMonths == 0,
-                        f.copy(year = y, beforeYear = 0, recentMonths = 0),
-                    ),
-                )
-            }
-            val olderThan = now - YEARS_BACK + 1
-            yearOpts.add(
-                Option(
-                    "$olderThan 年以前",
-                    f.beforeYear == olderThan,
-                    f.copy(year = 0, beforeYear = olderThan, recentMonths = 0),
-                ),
-            )
-            val year = Section("年份", multi = false, yearOpts)
-
-            val langOpts = ArrayList<Option>(LANGS.size)
-            LANGS.forEach { (v, label) ->
-                if (v.isEmpty()) {
-                    langOpts.add(Option(label, f.languages.isEmpty(), f.copy(languages = emptySet())))
-                } else {
-                    val has = v in f.languages
-                    langOpts.add(
-                        Option(label, has, f.copy(languages = if (has) f.languages - v else f.languages + v)),
-                    )
-                }
-            }
-            val lang = Section("语言", multi = true, langOpts)
-
-            return listOf(played, genre, year, lang)
         }
+        val genre = Section(context.getString(R.string.filter_genre), multi = true, genreOpts)
+
+        val yearOpts = ArrayList<Option>(YEARS_BACK + 3)
+        yearOpts.add(
+            Option(
+                context.getString(R.string.common_all),
+                f.year == 0 && f.beforeYear == 0 && f.recentMonths == 0,
+                f.copy(year = 0, beforeYear = 0, recentMonths = 0),
+            ),
+        )
+        yearOpts.add(
+            Option(
+                context.getString(R.string.filter_recent_12),
+                f.recentMonths == 12,
+                f.copy(year = 0, beforeYear = 0, recentMonths = 12),
+            ),
+        )
+        for (y in now downTo now - YEARS_BACK + 1) {
+            yearOpts.add(
+                Option(
+                    context.getString(R.string.home_filter_year, y),
+                    f.year == y && f.recentMonths == 0,
+                    f.copy(year = y, beforeYear = 0, recentMonths = 0),
+                ),
+            )
+        }
+        val olderThan = now - YEARS_BACK + 1
+        yearOpts.add(
+            Option(
+                context.getString(R.string.home_filter_before_year, olderThan),
+                f.beforeYear == olderThan,
+                f.copy(year = 0, beforeYear = olderThan, recentMonths = 0),
+            ),
+        )
+        val year = Section(context.getString(R.string.home_year), multi = false, yearOpts)
+
+        val langs = listOf(
+            "" to context.getString(R.string.common_all),
+            "chi" to context.getString(R.string.lang_zh),
+            "eng" to context.getString(R.string.lang_en),
+            "jpn" to context.getString(R.string.lang_ja),
+            "kor" to context.getString(R.string.lang_ko),
+        )
+        val langOpts = ArrayList<Option>(langs.size)
+        langs.forEach { (v, label) ->
+            if (v.isEmpty()) {
+                langOpts.add(Option(label, f.languages.isEmpty(), f.copy(languages = emptySet())))
+            } else {
+                val has = v in f.languages
+                langOpts.add(
+                    Option(label, has, f.copy(languages = if (has) f.languages - v else f.languages + v)),
+                )
+            }
+        }
+        val lang = Section(context.getString(R.string.filter_language), multi = true, langOpts)
+
+        return listOf(played, genre, year, lang)
+    }
+
+    private companion object {
+        private const val YEARS_BACK = 20
     }
 }

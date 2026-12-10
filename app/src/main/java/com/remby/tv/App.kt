@@ -26,6 +26,7 @@ import com.remby.tv.settings.SourcePreset
 import com.remby.tv.settings.SubtitleColor
 import com.remby.tv.settings.SubtitleFont
 import com.remby.tv.settings.SubtitleSize
+import com.remby.tv.ui.common.Strings
 import com.remby.tv.ui.home.HomeActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,13 +107,17 @@ class App : Application(), ImageLoaderFactory {
 
         val subtitleModeLabel: String
             get() = when (session.subtitleMode) {
-                1 -> "一直开（${subtitleLangLabel}）"
-                2 -> "一直关"
-                else -> "自动（外语片开${subtitleLangLabel}）"
+                1 -> Strings.get(R.string.subtitle_mode_always)
+                2 -> Strings.get(R.string.subtitle_mode_off)
+                else -> Strings.get(R.string.subtitle_mode_auto)
             }
 
         val autoPlayNextLabel: String
-            get() = if (session.autoPlayNext) "开" else "关"
+            get() = if (session.autoPlayNext) {
+                Strings.get(R.string.common_on)
+            } else {
+                Strings.get(R.string.common_off)
+            }
 
         val skipOutroLabel: String
             get() = SkipOutro.label(session.skipOutroSec)

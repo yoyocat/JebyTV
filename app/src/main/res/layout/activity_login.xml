@@ -29,7 +29,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingTop="8dp"
-                android:text="第一次使用填一下账号，以后开机直接进"
+                android:text="@string/login_hint"
                 android:textColor="@color/text_secondary"
                 android:textSize="19sp" />
 
@@ -37,7 +37,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:paddingTop="6dp"
-                android:text="选中哪一格，键盘自己会出来"
+                android:text="@string/login_focus_hint"
                 android:textColor="@color/text_dim"
                 android:textSize="16sp" />
 
@@ -101,7 +101,7 @@
                 android:minWidth="280dp"
                 android:paddingLeft="48dp"
                 android:paddingRight="48dp"
-                android:text="登录"
+                android:text="@string/login_action"
                 android:textColor="@color/btn_text"
                 android:textSize="25sp" />
 
@@ -154,7 +154,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="手机扫码填账号"
+                android:text="@string/login_qr"
                 android:textColor="@color/accent"
                 android:textSize="21sp" />
 
@@ -162,7 +162,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="电视和手机要连同一个 WiFi"
+                android:text="@string/home_same_wifi"
                 android:textColor="@color/text_secondary"
                 android:textSize="15sp" />
 

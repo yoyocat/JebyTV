@@ -71,7 +71,7 @@
                     android:layout_height="28dp"
                     android:layout_marginLeft="10dp"
                     android:gravity="bottom"
-                    android:text="继续观看"
+                    android:text="@string/home_continue"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp" />
 
@@ -93,7 +93,7 @@
                     android:layout_height="28dp"
                     android:layout_marginLeft="10dp"
                     android:gravity="bottom"
-                    android:text="最近添加"
+                    android:text="@string/home_recent"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp" />
 
@@ -156,7 +156,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="18dp"
                     android:layout_marginTop="5dp"
-                    android:text="结果较多，只显示前 20 条。再多打几个字更准"
+                    android:text="@string/home_search_many"
                     android:textColor="@color/text_secondary"
                     android:textSize="16sp"
                     android:visibility="gone" />
@@ -188,7 +188,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="输入片名，拼音也行"
+                    android:text="@string/home_search_hint"
                     android:textColor="@color/text_secondary"
                     android:textSize="22sp" />
 
@@ -196,7 +196,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="打完字按【返回】收起键盘，再选片"
+                    android:text="@string/home_search_keyboard"
                     android:textColor="@color/text_dim"
                     android:textSize="17sp" />
 
@@ -227,7 +227,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="手机扫码输入片名"
+                            android:text="@string/home_search_qr"
                             android:textColor="@color/accent"
                             android:textSize="20sp" />
 
@@ -235,7 +235,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="5dp"
-                            android:text="电视和手机要连同一个 WiFi"
+                            android:text="@string/home_same_wifi"
                             android:textColor="@color/text_secondary"
                             android:textSize="15sp" />
 
@@ -287,7 +287,7 @@
             android:gravity="center_vertical"
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
-            android:text="排序"
+            android:text="@string/home_sort"
             android:textColor="@color/menu_item_text"
             android:textSize="20sp"
             android:visibility="gone" />
@@ -303,7 +303,7 @@
             android:gravity="center_vertical"
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
-            android:text="筛选"
+            android:text="@string/home_filter"
             android:textColor="@color/menu_item_text"
             android:textSize="20sp"
             android:visibility="gone" />
@@ -318,7 +318,7 @@
             android:gravity="center_vertical"
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
-            android:text="设置"
+            android:text="@string/home_settings"
             android:textColor="@color/menu_item_text"
             android:textSize="20sp" />
     </LinearLayout>

@@ -43,7 +43,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="继续播放"
+            android:text="@string/detail_continue"
             android:textColor="@color/btn_text"
             android:textSize="20sp" />
 
@@ -57,7 +57,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="从头播放"
+            android:text="@string/detail_restart"
             android:textColor="@color/btn_text"
             android:textSize="20sp" />
     </LinearLayout>

@@ -259,7 +259,7 @@ class Repo(private val session: Session) {
     }
 
     suspend fun loadItem(itemId: String): BaseItem {
-        val uid = session.userId ?: throw IllegalStateException("未登录")
+        val uid = session.userId ?: throw IllegalStateException("loadItem before sign-in")
         val item = server.item(uid, itemId)
         if (itemCache.size >= ITEM_CACHE_MAX) itemCache.clear()
         itemCache[itemId] = item

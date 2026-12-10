@@ -1,5 +1,7 @@
 package com.remby.tv.api.model
 
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -49,7 +51,7 @@ data class BaseItem(
 
     val displayName: String
         get() = if (isEpisode && !seriesName.isNullOrBlank()) {
-            val ep = indexNumber?.let { " 第${it}集" } ?: ""
+            val ep = indexNumber?.let { Strings.get(R.string.episode_suffix, it) } ?: ""
             "$seriesName$ep"
         } else {
             name

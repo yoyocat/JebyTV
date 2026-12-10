@@ -319,8 +319,8 @@ class HomeActivity : Activity() {
         if (intent?.getBooleanExtra(EXTRA_CRASH_RESTART, false) == true) {
             val duringPlayback = intent.getBooleanExtra(EXTRA_CRASH_PLAYBACK, false)
             toast(
-                if (duringPlayback) "刚才播放出了点问题，已经回到首页"
-                else "刚才出了点问题，已经回到首页"
+                if (duringPlayback) getString(R.string.home_back_home_playback)
+                else getString(R.string.home_back_home)
             )
         }
     }
@@ -456,7 +456,7 @@ class HomeActivity : Activity() {
                 finish()
             } else {
                 lastBackAt = now
-                toast("再按一次返回键退出")
+                toast(getString(R.string.home_exit_hint))
             }
             return true
         }
@@ -473,7 +473,7 @@ class HomeActivity : Activity() {
                 val last = (rv.adapter?.itemCount ?: 0) - 1
                 val left = keyCode == KeyEvent.KEYCODE_DPAD_LEFT
                 if (pos >= 0 && ((left && pos <= 0) || (!left && pos >= last))) {
-                    toast(if (left) "已经是最左边了" else "已经是最右边了")
+                    toast(if (left) getString(R.string.home_left_edge) else getString(R.string.home_right_edge))
                     return true
                 }
             }
@@ -671,7 +671,7 @@ class HomeActivity : Activity() {
                     etSearch.removeCallbacks(searchTick)
                     hideSearchIdle()
                     startSearch(q)
-                    toast("手机发来的片名：$q")
+                    toast(getString(R.string.home_phone_query, q))
                 }
             }
         }
@@ -825,10 +825,10 @@ class HomeActivity : Activity() {
     private data class SortOption(val by: String, val order: String, val label: String)
 
     private val sortOptions = listOf(
-        SortOption("SortName", "Ascending", "名称"),
-        SortOption("DateCreated", "Descending", "最近添加"),
-        SortOption("ProductionYear", "Descending", "年份"),
-        SortOption("CommunityRating", "Descending", "评分"),
+        SortOption("SortName", "Ascending", getString(R.string.home_name)),
+        SortOption("DateCreated", "Descending", getString(R.string.home_recent)),
+        SortOption("ProductionYear", "Descending", getString(R.string.home_year)),
+        SortOption("CommunityRating", "Descending", getString(R.string.home_rating)),
     )
 
     private val defaultSortIndex = 1
@@ -857,12 +857,12 @@ class HomeActivity : Activity() {
 
         var picked = -1
         val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("排序")
+            .setTitle(getString(R.string.home_sort))
             .setSingleChoiceItems(sortOptions.map { it.label }.toTypedArray(), checked) { d, which ->
                 picked = which
                 d.dismiss()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
         dlg.setOnDismissListener {
             if (picked >= 0) {
@@ -1156,12 +1156,12 @@ class HomeActivity : Activity() {
     }
 
     private val currentTab: TabItem
-        get() = tabs.getOrNull(currentTabIndex) ?: TabItem(TAB_HOME, "首页", null, "")
+        get() = tabs.getOrNull(currentTabIndex) ?: TabItem(TAB_HOME, getString(R.string.home_home), null, "")
 
     private fun buildTabs(libs: List<BaseItem>) {
         val list = ArrayList<TabItem>()
-        list.add(TabItem(TAB_SEARCH, "搜索", null, ""))
-        list.add(TabItem(TAB_HOME, "首页", null, ""))
+        list.add(TabItem(TAB_SEARCH, getString(R.string.home_search), null, ""))
+        list.add(TabItem(TAB_HOME, getString(R.string.home_home), null, ""))
 
         val shown = libs.filterNot { App.session.isLibraryHidden(it.id) }
         val ordered = TabOrder.apply(shown.map { it.id }, App.session.tabOrder())
@@ -1328,9 +1328,9 @@ class HomeActivity : Activity() {
         }
         hideSearchIdle()
         if (st.done) {
-            showStatus("没有找到「$searchTerm」")
+            showStatus(getString(R.string.home_not_found, searchTerm))
         } else {
-            showStatus("正在搜索…")
+            showStatus(getString(R.string.home_searching))
             loadSearchPage(reset = false)
         }
     }
@@ -1366,7 +1366,7 @@ class HomeActivity : Activity() {
         if (st.items.isEmpty() && !st.done) {
             gridAdapter.clear()
             if (switched) rvGrid.scrollToPosition(0)
-            showStatus("正在加载…")
+            showStatus(getString(R.string.common_loading))
             loadGrid(spec, reset = true)
         } else {
             gridAdapter.submit(st.items)
@@ -1410,7 +1410,7 @@ class HomeActivity : Activity() {
             },
             onError = { e ->
                 if (gridKey == spec.key) {
-                    if (reset) showStatus(friendly(e)) else toast("加载更多失败，稍后再试")
+                    if (reset) showStatus(friendly(e)) else toast(getString(R.string.common_load_more_failed))
                 }
             },
         )
@@ -1487,8 +1487,8 @@ class HomeActivity : Activity() {
         val season = item.parentIndexNumber ?: 0
         val episode = item.indexNumber ?: 0
         when {
-            season > 1 && episode > 0 -> "第 $season 季 第 $episode 集"
-            episode > 0 -> "第 $episode 集"
+            season > 1 && episode > 0 -> getString(R.string.episode_season, season, episode)
+            episode > 0 -> getString(R.string.episode_single, episode)
             else -> item.name
         }
     }
@@ -1580,7 +1580,7 @@ class HomeActivity : Activity() {
         loadPages(
             st = st,
             reset = reset,
-            loadingText = "正在搜索…",
+            loadingText = getString(R.string.home_searching),
             fetch = { start -> App.repo.search(searchTerm, start, PAGE_SIZE) },
             apply = { added, wasReset ->
                 if (currentTab.key != TAB_SEARCH) return@loadPages
@@ -1589,7 +1589,7 @@ class HomeActivity : Activity() {
                 syncSearchBoxFocusable()
                 if (st.next >= SEARCH_CAP) tvSearchHint.show() else tvSearchHint.hide()
                 if (st.items.isEmpty()) {
-                    showStatus("没有找到「$searchTerm」")
+                    showStatus(getString(R.string.home_not_found, searchTerm))
                 } else {
                     hideStatus()
                     hideSearchIdle()
@@ -1601,7 +1601,7 @@ class HomeActivity : Activity() {
             },
             onError = { e ->
                 if (searchPageKey() == key) {
-                    if (reset) showStatus(friendly(e)) else toast("加载更多失败，稍后再试")
+                    if (reset) showStatus(friendly(e)) else toast(getString(R.string.common_load_more_failed))
                 }
             },
         )
@@ -1610,7 +1610,7 @@ class HomeActivity : Activity() {
     private fun loadPages(
         st: PageState,
         reset: Boolean,
-        loadingText: String = "正在加载…",
+        loadingText: String = getString(R.string.common_loading),
         fetch: suspend (start: Int) -> QueryResult,
         apply: (added: List<BaseItem>, reset: Boolean) -> Unit,
         onError: (Throwable) -> Unit,
@@ -1672,14 +1672,14 @@ class HomeActivity : Activity() {
             return
         }
         val filtered = gridSpec()?.filter?.active == true
-        showStatus(if (filtered) "没有符合条件的影片" else "这里还没有能播放的内容")
+        showStatus(if (filtered) getString(R.string.home_nothing_matches) else getString(R.string.home_nothing_playable))
     }
 
     private fun loadHome(force: Boolean) {
         if (homeLoading && !force) return
         homeJob?.cancel()
         homeLoading = true
-        if (!homeShown && isHomeTab()) showStatus("正在加载…")
+        if (!homeShown && isHomeTab()) showStatus(getString(R.string.common_loading))
 
         val token = Any()
         homeToken = token
@@ -1726,7 +1726,7 @@ class HomeActivity : Activity() {
 
         if (isHomeTab()) {
             if (data.recent.isEmpty() && !hasResume) {
-                showStatus("片库里还没有可以播放的内容")
+                showStatus(getString(R.string.home_library_empty))
             } else {
                 hideStatus()
             }
@@ -1937,27 +1937,32 @@ class HomeActivity : Activity() {
 
     private fun openSettings() {
         val hidden = App.session.hiddenLibraryCount
-        val tabLabel = if (hidden > 0) "顶部标签（已隐藏 $hidden 个）" else "顶部标签"
+        val tabLabel = if (hidden > 0) getString(R.string.home_tabs_hidden, hidden) else getString(R.string.home_tabs)
         val labels = arrayOf(
-            "自动播放下一集：${App.autoPlayNextLabel}",
-            "跳过片尾：${App.skipOutroLabel}",
-            "字幕：${App.subtitleModeLabel}",
-            "字幕样式：${App.subtitleSize.label} / ${App.subtitleFont.label} / ${App.subtitleColor.label}",
-            "默认音轨 / 字幕语言：${App.audioLangLabel} / ${App.subtitleLangLabel}",
+            getString(R.string.home_autoplay_item, App.autoPlayNextLabel),
+            getString(R.string.home_skip_item, App.skipOutroLabel),
+            getString(R.string.home_subtitle_item, App.subtitleModeLabel),
+            getString(
+                R.string.home_style_item,
+                App.subtitleSize.label,
+                App.subtitleFont.label,
+                App.subtitleColor.label,
+            ),
+            getString(R.string.home_lang_item, App.audioLangLabel, App.subtitleLangLabel),
             tabLabel,
-            "标签顺序",
-            "媒体库默认排序 / 筛选",
-            "高级设置",
-            "重新登录",
+            getString(R.string.home_tabs_order),
+            getString(R.string.home_library_defaults),
+            getString(R.string.home_advanced),
+            getString(R.string.home_sign_in_again),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("设置 · ${Version.label}")
+            .setTitle(getString(R.string.home_settings_title, Version.label))
             .setItems(labels) { dialog, which ->
                 dialog.dismiss()
                 when (which) {
                     0 -> {
                         App.session.autoPlayNext = !App.session.autoPlayNext
-                        toast("自动播放下一集：${App.autoPlayNextLabel}")
+                        toast(getString(R.string.home_autoplay_item, App.autoPlayNextLabel))
                         reopenSettings()
                     }
 
@@ -1965,7 +1970,7 @@ class HomeActivity : Activity() {
 
                     2 -> {
                         App.session.subtitleMode = (App.session.subtitleMode + 1) % 3
-                        toast("字幕：${App.subtitleModeLabel}")
+                        toast(getString(R.string.home_subtitle_item, App.subtitleModeLabel))
                     }
 
                     3 -> openSubtitleStyle()
@@ -1987,7 +1992,7 @@ class HomeActivity : Activity() {
                     }
                 }
             }
-            .setNegativeButton("关闭", null)
+            .setNegativeButton(getString(R.string.common_close), null)
             .show()
     }
 
@@ -1995,17 +2000,17 @@ class HomeActivity : Activity() {
         val values = SkipOutro.steps
         val current = values.indexOf(App.session.skipOutroSec).coerceAtLeast(0)
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("跳过片尾")
+            .setTitle(getString(R.string.home_skip_title))
             .setSingleChoiceItems(
                 values.map { SkipOutro.label(it) }.toTypedArray(),
                 current,
             ) { dialog, which ->
                 App.session.skipOutroSec = values[which]
                 dialog.dismiss()
-                toast("跳过片尾：${App.skipOutroLabel}")
+                toast(getString(R.string.home_skip_item, App.skipOutroLabel))
                 reopenSettings()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -2017,11 +2022,11 @@ class HomeActivity : Activity() {
 
     private fun openLanguagePrefs() {
         val labels = arrayOf(
-            "默认音轨：${App.audioLangLabel}",
-            "默认字幕：${App.subtitleLangLabel}",
+            getString(R.string.home_audio_item, App.audioLangLabel),
+            getString(R.string.home_sub_item, App.subtitleLangLabel),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("默认语言")
+            .setTitle(getString(R.string.home_default_lang))
             .setItems(labels) { dialog, which ->
                 dialog.dismiss()
                 when (which) {
@@ -2029,7 +2034,7 @@ class HomeActivity : Activity() {
                     1 -> pickLanguage(isAudio = false)
                 }
             }
-            .setNegativeButton("返回", null)
+            .setNegativeButton(getString(R.string.common_back), null)
             .show()
     }
 
@@ -2045,16 +2050,19 @@ class HomeActivity : Activity() {
             }
         }
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(if (isAudio) "默认音轨语言" else "默认字幕语言")
+            .setTitle(if (isAudio) getString(R.string.home_default_audio_lang) else getString(R.string.home_default_sub_lang))
             .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
                 val code = values[which].code
                 val stored = code.ifEmpty { null }
                 if (isAudio) App.session.audioLang = stored else App.session.subtitleLang = stored
                 dialog.dismiss()
-                toast(if (isAudio) "默认音轨：${App.audioLangLabel}" else "默认字幕：${App.subtitleLangLabel}")
+                toast(
+                if (isAudio) getString(R.string.home_audio_item, App.audioLangLabel)
+                else getString(R.string.home_sub_item, App.subtitleLangLabel),
+            )
                 reopenLanguagePrefs()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -2066,12 +2074,12 @@ class HomeActivity : Activity() {
 
     private fun openSubtitleStyle() {
         val labels = arrayOf(
-            "大小：${App.subtitleSize.label}",
-            "字体：${App.subtitleFont.label}",
-            "颜色：${App.subtitleColor.label}",
+            getString(R.string.home_size_item, App.subtitleSize.label),
+            getString(R.string.home_font_item, App.subtitleFont.label),
+            getString(R.string.home_color_item, App.subtitleColor.label),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("字幕样式")
+            .setTitle(getString(R.string.home_style))
             .setItems(labels) { dialog, which ->
                 dialog.dismiss()
                 when (which) {
@@ -2080,58 +2088,58 @@ class HomeActivity : Activity() {
                     2 -> pickSubtitleColor()
                 }
             }
-            .setNegativeButton("返回", null)
+            .setNegativeButton(getString(R.string.common_back), null)
             .show()
     }
 
     private fun pickSubtitleColor() {
         val values = SubtitleColor.entries
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("字幕颜色")
+            .setTitle(getString(R.string.home_color))
             .setSingleChoiceItems(
                 values.map { it.label }.toTypedArray(),
                 App.subtitleColor.ordinal,
             ) { dialog, which ->
                 App.session.subtitleColor = values[which].name
                 dialog.dismiss()
-                toast("字幕颜色：${values[which].label}")
+                toast(getString(R.string.home_color_toast, values[which].label))
                 reopenSubtitleStyle()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
     private fun pickSubtitleSize() {
         val values = SubtitleSize.entries
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("字幕大小")
+            .setTitle(getString(R.string.home_size))
             .setSingleChoiceItems(
                 values.map { it.label }.toTypedArray(),
                 App.subtitleSize.ordinal,
             ) { dialog, which ->
                 App.session.subtitleSize = values[which].name
                 dialog.dismiss()
-                toast("字幕大小：${values[which].label}")
+                toast(getString(R.string.home_size_toast, values[which].label))
                 reopenSubtitleStyle()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
     private fun pickSubtitleFont() {
         val values = SubtitleFont.entries
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("字幕字体")
+            .setTitle(getString(R.string.home_font))
             .setSingleChoiceItems(
                 values.map { it.label }.toTypedArray(),
                 App.subtitleFont.ordinal,
             ) { dialog, which ->
                 App.session.subtitleFont = values[which].name
                 dialog.dismiss()
-                toast("字幕字体：${values[which].label}")
+                toast(getString(R.string.home_font_toast, values[which].label))
                 reopenSubtitleStyle()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -2142,20 +2150,20 @@ class HomeActivity : Activity() {
     }
 
     private fun openAdvancedSettings() {
-        val showAllLabel = if (App.session.showAll) "隐藏可能播不了的片" else "显示全部影片"
+        val showAllLabel = if (App.session.showAll) getString(R.string.home_hide_unplayable) else getString(R.string.home_show_all)
         val layout = App.layoutPreset
         val source = App.sourcePreset
         val poster = App.posterPreset
         val labels = arrayOf(
             showAllLabel,
-            "设备 ID：${App.session.deviceId}",
-            "界面密度：${layout.label}",
-            "选源策略：${source.label}",
-            "海报清晰度：${poster.label}",
-            "运行信息",
+            getString(R.string.home_device_id_value, App.session.deviceId),
+            getString(R.string.home_density_item, layout.label),
+            getString(R.string.home_source_item, source.label),
+            getString(R.string.home_poster_item, poster.label),
+            getString(R.string.home_runtime),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("高级设置")
+            .setTitle(getString(R.string.home_advanced))
             .setItems(labels) { dialog, which ->
                 dialog.dismiss()
                 when (which) {
@@ -2167,7 +2175,7 @@ class HomeActivity : Activity() {
                     2 -> {
                         val next = LayoutPreset.next(layout)
                         App.session.layoutPreset = next.name
-                        toast("界面密度：${next.label}")
+                        toast(getString(R.string.home_density_item, next.label))
                         recreate()
                     }
                     3 -> {
@@ -2175,37 +2183,37 @@ class HomeActivity : Activity() {
                         App.session.sourcePreset = next.name
                         CodecLabel.clear()
                         refreshAll()
-                        toast("选源策略：${next.label}")
+                        toast(getString(R.string.home_source_item, next.label))
                     }
                     4 -> {
                         val next = PosterPreset.next(poster)
                         App.session.posterPreset = next.name
-                        toast("海报清晰度：${next.label}")
+                        toast(getString(R.string.home_poster_item, next.label))
                         recreate()
                     }
                     5 -> showDiagnostics()
                 }
             }
-            .setNegativeButton("返回", null)
+            .setNegativeButton(getString(R.string.common_back), null)
             .show()
     }
 
     private fun showDiagnostics() {
         val text = diagnosticsText()
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("运行信息")
+            .setTitle(getString(R.string.home_runtime))
             .setMessage(text)
-            .setNeutralButton("导出") { _, _ -> exportDiagnostics(text) }
-            .setPositiveButton("关闭", null)
+            .setNeutralButton(getString(R.string.home_export)) { _, _ -> exportDiagnostics(text) }
+            .setPositiveButton(getString(R.string.common_close), null)
             .show()
     }
 
     private fun exportDiagnostics(text: String) {
         val file = Diagnostics.export(this, text)
         if (file == null) {
-            toast("导出失败")
+            toast(getString(R.string.home_export_failed))
         } else {
-            toast("已导出：${file.absolutePath}")
+            toast(getString(R.string.home_exported, file.absolutePath))
         }
     }
 
@@ -2214,38 +2222,50 @@ class HomeActivity : Activity() {
         val profile = App.runtimeProfile
         val display = displayProfile()
         val dm = resources.displayMetrics
-        val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "未探测"
+        val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: getString(R.string.home_not_measured)
         val server = runCatching { App.repo.server.profile }.getOrNull()
         return buildString {
-            append("版本：").append(Version.detail).append('\n')
-            append("运行时档位：").append(profile.name).append('\n')
-            append("屏幕：").append(dm.widthPixels).append('x').append(dm.heightPixels)
+            append(getString(R.string.home_diag_version)).append(Version.detail).append('\n')
+            append(getString(R.string.home_diag_profile)).append(profile.name).append('\n')
+            append(getString(R.string.home_diag_screen)).append(dm.widthPixels).append('x').append(dm.heightPixels)
                 .append(" @").append(String.format(java.util.Locale.US, "%.2f", dm.density)).append('\n')
-            append("界面密度：").append(App.layoutPreset.label)
-                .append("（放大 ").append(String.format(java.util.Locale.US, "%.2f", display.scale))
-                .append("×，").append(display.gridSpan).append(" 列）\n")
-            append("低密度大屏：").append(display.lowDensityLarge).append('\n')
-            append("选源：").append(App.sourcePreset.label).append('\n')
-            append("海报：").append(App.posterPreset.label).append('\n')
-            append("字幕：").append(App.subtitleModeLabel)
+            append(getString(R.string.home_diag_density)).append(App.layoutPreset.label)
+                .append(
+                    getString(
+                        R.string.home_diag_density_value,
+                        String.format(java.util.Locale.US, "%.2f", display.scale),
+                        display.gridSpan,
+                    ),
+                )
+                .append('\n')
+            append(getString(R.string.home_diag_low_density)).append(display.lowDensityLarge).append('\n')
+            append(getString(R.string.home_diag_source)).append(App.sourcePreset.label).append('\n')
+            append(getString(R.string.home_diag_poster)).append(App.posterPreset.label).append('\n')
+            append(getString(R.string.home_diag_subtitle)).append(App.subtitleModeLabel)
                 .append("（").append(App.subtitleSize.label)
                 .append(" / ").append(App.subtitleFont.label)
                 .append(" / ").append(App.subtitleColor.label).append("）\n")
-            append("自动连播：").append(App.autoPlayNextLabel)
-                .append("，跳过片尾：").append(App.skipOutroLabel).append('\n')
-            append("默认语言：音轨 ").append(App.audioLangLabel)
-                .append("，字幕 ").append(App.subtitleLangLabel).append('\n')
+            append(getString(R.string.home_diag_autoplay)).append(App.autoPlayNextLabel)
+                .append(getString(R.string.home_diag_skip)).append(App.skipOutroLabel).append('\n')
+            append(getString(R.string.home_diag_lang, App.audioLangLabel, App.subtitleLangLabel))
+                .append('\n')
             if (server != null) {
-                append("服务端：").append(server.kind.name)
-                    .append("（图片需要 tag=").append(server.imageTagRequired)
-                    .append("，直链=").append(server.directStreamUrl.name).append("）\n")
+                append(getString(R.string.home_diag_server)).append(server.kind.name)
+                    .append(
+                        getString(
+                            R.string.home_diag_server_value,
+                            server.imageTagRequired,
+                            server.directStreamUrl.name,
+                        ),
+                    )
+                    .append('\n')
             }
             append("Android API：").append(caps.apiLevel).append('\n')
-            append("64 位：").append(caps.is64Bit).append('\n')
-            append("堆内存：").append(caps.memoryClassMb).append(" MB\n")
-            append("编解码器：").append(caps.videoCodecs.size + caps.audioCodecs.size).append('\n')
+            append(getString(R.string.home_diag_64)).append(caps.is64Bit).append('\n')
+            append(getString(R.string.home_diag_heap)).append(caps.memoryClassMb).append(" MB\n")
+            append(getString(R.string.home_diag_codecs)).append(caps.videoCodecs.size + caps.audioCodecs.size).append('\n')
             append("HDR：").append(caps.supportsHdr).append('\n')
-            append("链路探测：").append(link).append(" Mbps\n\n")
+            append(getString(R.string.home_diag_link)).append(link).append(" Mbps\n\n")
             append(Diagnostics.dump())
         }
     }
@@ -2253,30 +2273,30 @@ class HomeActivity : Activity() {
     private fun openTabVisibility() {
         val libs = App.repo.cachedLibraries().orEmpty()
         if (libs.isEmpty()) {
-            toast("还没读到媒体库，等一下再试")
+            toast(getString(R.string.home_tabs_not_ready))
             return
         }
         val names = libs.map { it.name }.toTypedArray()
         val draft = BooleanArray(libs.size) { !App.session.isLibraryHidden(libs[it].id) }
 
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("勾选要在顶部显示的")
+            .setTitle(getString(R.string.home_tabs_pick))
             .setMultiChoiceItems(names, draft) { _, which, isChecked ->
                 draft[which] = isChecked
             }
-            .setPositiveButton("完成") { _, _ ->
+            .setPositiveButton(getString(R.string.common_done)) { _, _ ->
                 for (i in libs.indices) {
                     App.session.setLibraryHidden(libs[i].id, !draft[i])
                 }
                 buildTabs(libs)
-                toast("标签已更新")
+                toast(getString(R.string.home_tabs_updated))
             }
-            .setNeutralButton("全部显示") { _, _ ->
+            .setNeutralButton(getString(R.string.home_show_all_tabs)) { _, _ ->
                 for (l in libs) App.session.setLibraryHidden(l.id, false)
                 buildTabs(libs)
-                toast("已恢复全部标签")
+                toast(getString(R.string.home_tabs_restored))
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -2284,7 +2304,7 @@ class HomeActivity : Activity() {
         val libs = App.repo.cachedLibraries().orEmpty()
             .filterNot { App.session.isLibraryHidden(it.id) }
         if (libs.isEmpty()) {
-            toast("还没读到媒体库，等一下再试")
+            toast(getString(R.string.home_tabs_not_ready))
             return
         }
         TabOrderDialog(
@@ -2294,7 +2314,7 @@ class HomeActivity : Activity() {
             onApply = { ids ->
                 App.session.setTabOrder(ids)
                 buildTabs(App.repo.cachedLibraries().orEmpty())
-                toast("标签顺序已保存")
+                toast(getString(R.string.home_tabs_order_saved))
             },
         ).show()
     }
@@ -2303,7 +2323,7 @@ class HomeActivity : Activity() {
         val libs = App.repo.cachedLibraries().orEmpty()
             .filterNot { App.session.isLibraryHidden(it.id) }
         if (libs.isEmpty()) {
-            toast("还没读到媒体库，等一下再试")
+            toast(getString(R.string.home_tabs_not_ready))
             return
         }
         val labels = libs.map { l ->
@@ -2312,12 +2332,12 @@ class HomeActivity : Activity() {
         }.toTypedArray()
 
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("媒体库默认排序 / 筛选")
+            .setTitle(getString(R.string.home_library_defaults))
             .setItems(labels) { d, which ->
                 d.dismiss()
                 openLibraryDefaultEditor(libs[which])
             }
-            .setNegativeButton("返回", null)
+            .setNegativeButton(getString(R.string.common_back), null)
             .show()
     }
 
@@ -2326,17 +2346,17 @@ class HomeActivity : Activity() {
             .coerceIn(0, sortOptions.lastIndex)
 
     private fun describeFilter(f: LibraryFilter?): String {
-        if (f == null || !f.active) return "不限"
+        if (f == null || !f.active) return getString(R.string.common_any)
         val parts = ArrayList<String>()
         if (f.genres.isNotEmpty()) parts.add(f.genres.sorted().joinToString("+"))
         if (f.languages.isNotEmpty()) parts.add(f.languages.sorted().joinToString("+"))
         when (f.played) {
-            "IsUnplayed" -> parts.add("没看过")
-            "IsPlayed" -> parts.add("看过的")
+            "IsUnplayed" -> parts.add(getString(R.string.home_filter_unwatched))
+            "IsPlayed" -> parts.add(getString(R.string.home_filter_watched))
         }
-        if (f.recentMonths > 0) parts.add("最近 ${f.recentMonths} 个月")
-        if (f.year > 0) parts.add("${f.year} 年")
-        if (f.beforeYear > 0) parts.add("${f.beforeYear} 年以前")
+        if (f.recentMonths > 0) parts.add(getString(R.string.home_filter_recent, f.recentMonths))
+        if (f.year > 0) parts.add(getString(R.string.home_filter_year, f.year))
+        if (f.beforeYear > 0) parts.add(getString(R.string.home_filter_before_year, f.beforeYear))
         return parts.joinToString(" · ")
     }
 
@@ -2344,9 +2364,9 @@ class HomeActivity : Activity() {
         val sortIdx = librarySortIndex(lib.id)
         val filter = App.session.libraryFilter(lib.id)
         val labels = arrayOf(
-            "默认排序：${sortOptions[sortIdx].label}",
-            "默认筛选：${describeFilter(filter)}",
-            "清除这个库的默认值",
+            getString(R.string.home_default_sort, sortOptions[sortIdx].label),
+            getString(R.string.home_default_filter, describeFilter(filter)),
+            getString(R.string.home_clear_defaults),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(lib.name)
@@ -2358,25 +2378,25 @@ class HomeActivity : Activity() {
                     2 -> {
                         App.session.clearLibraryPrefs(lib.id)
                         applyLibraryDefaults(lib.id)
-                        toast("${lib.name}：已恢复默认")
+                        toast(getString(R.string.home_defaults_reset, lib.name))
                     }
                 }
             }
-            .setNegativeButton("返回", null)
+            .setNegativeButton(getString(R.string.common_back), null)
             .show()
     }
 
     private fun pickLibrarySort(lib: BaseItem) {
         val checked = librarySortIndex(lib.id)
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("${lib.name} 默认排序")
+            .setTitle(getString(R.string.home_library_sort, lib.name))
             .setSingleChoiceItems(sortOptions.map { it.label }.toTypedArray(), checked) { d, which ->
                 App.session.setLibrarySort(lib.id, which)
                 d.dismiss()
                 applyLibraryDefaults(lib.id)
-                toast("默认排序：${sortOptions[which].label}")
+                toast(getString(R.string.home_default_sort, sortOptions[which].label))
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -2386,7 +2406,7 @@ class HomeActivity : Activity() {
             showLibraryFilterDialog(lib, cached)
             return
         }
-        toast("正在读取类型…")
+        toast(getString(R.string.home_types_loading))
         scope.launch {
             val g = try {
                 withContext(Dispatchers.IO) { App.repo.genres(lib.id) }
@@ -2408,7 +2428,7 @@ class HomeActivity : Activity() {
             onApply = { next ->
                 App.session.setLibraryFilter(lib.id, next)
                 applyLibraryDefaults(lib.id)
-                toast("${lib.name} 默认筛选：${describeFilter(next)}")
+                toast(getString(R.string.home_library_filter, lib.name, describeFilter(next)))
             },
         ).show()
     }
@@ -2448,18 +2468,18 @@ class HomeActivity : Activity() {
             autoIme()
         }
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("设备 ID（必须已在面板授权）")
+            .setTitle(getString(R.string.home_device_id))
             .setView(input)
-            .setPositiveButton("保存") { _, _ ->
+            .setPositiveButton(getString(R.string.common_save)) { _, _ ->
                 val v = input.text.toString().trim()
                 if (v.isNotEmpty()) {
                     App.session.deviceId = v
                     App.repo.invalidate()
-                    toast("设备 ID 已保存")
+                    toast(getString(R.string.home_device_id_saved))
                     refreshAll()
                 }
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
 
         dialog.setOnShowListener {
@@ -2471,11 +2491,11 @@ class HomeActivity : Activity() {
 
     private fun friendly(e: Throwable): String = when {
         e is EmbyException && e.isDeviceRejected ->
-            "这台电视还没开通播放权限\n（设备 ID：${App.session.deviceId}）\n请把这个 ID 发给服务商"
+            getString(R.string.home_dev_denied, App.session.deviceId)
 
-        e is EmbyException -> e.message ?: "服务器返回了错误"
-        e is java.net.SocketTimeoutException -> "网络有点慢，连不上服务器"
-        e is java.net.UnknownHostException -> "找不到服务器，检查一下网络"
-        else -> "加载失败：${e.message ?: e.javaClass.simpleName}"
+        e is EmbyException -> e.message ?: getString(R.string.home_server_error)
+        e is java.net.SocketTimeoutException -> getString(R.string.home_network_slow)
+        e is java.net.UnknownHostException -> getString(R.string.home_host_not_found)
+        else -> getString(R.string.home_load_failed, e.message ?: e.javaClass.simpleName)
     }
 }

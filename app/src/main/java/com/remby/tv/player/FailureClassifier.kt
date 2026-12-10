@@ -1,6 +1,8 @@
 package com.remby.tv.player
 
 import androidx.media3.common.PlaybackException
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
 
 enum class FailureKind {
     NETWORK,
@@ -36,13 +38,13 @@ object FailureClassifier {
     }
 
     fun userMessage(kind: FailureKind): String = when (kind) {
-        FailureKind.NETWORK -> "网络不太好\n检查一下网络再试吧"
+        FailureKind.NETWORK -> Strings.get(R.string.player_fail_network)
         FailureKind.RENDERER,
         FailureKind.MIME_UNSUPPORTED,
-        -> "这部片子的格式这台电视放不了\n换一部试试吧"
+        -> Strings.get(R.string.player_fail_format)
 
-        FailureKind.AUDIO_SINK -> "这台电视解不了这部片子的声音\n换一部试试吧"
-        FailureKind.SOURCE -> "服务器上这个片源有问题\n换一部试试吧"
-        FailureKind.UNKNOWN -> "这部片子暂时播不了\n换一部试试吧"
+        FailureKind.AUDIO_SINK -> Strings.get(R.string.player_fail_audio)
+        FailureKind.SOURCE -> Strings.get(R.string.player_fail_source)
+        FailureKind.UNKNOWN -> Strings.get(R.string.player_fail_unknown)
     }
 }

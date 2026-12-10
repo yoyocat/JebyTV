@@ -154,7 +154,7 @@ class DetailActivity : Activity() {
 
         val fromIntent = itemFromIntent()
         if (fromIntent == null) {
-            tvStatus.text = "内容不存在"
+            tvStatus.text = getString(R.string.detail_not_found)
             tvStatus.show()
             return
         }
@@ -281,7 +281,7 @@ class DetailActivity : Activity() {
         tvTitle.text = episodeTitle(it)
         val runtimeMs = it.runTimeTicks?.ticksToMs() ?: 0L
         tvMeta.text = CodecLabel.metaLine(it, runtimeMs, App.sourcePreset.policy, App.linkMbps)
-        tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: "暂无简介"
+        tvOverview.text = it.overview?.trim()?.takeIf { s -> s.isNotEmpty() } ?: getString(R.string.detail_no_overview)
 
         refreshPlayButtons(it)
     }
@@ -360,7 +360,7 @@ class DetailActivity : Activity() {
         val audios = SourcePicker.audioStreams(src)
         val subs = SourcePicker.subtitleStreams(src)
 
-        tvPickVideo.text = "视频：" + sourceLabel(src)
+        tvPickVideo.text = getString(R.string.detail_video_item, sourceLabel(src))
         val multiSource = sources.size > 1
         tvPickVideo.isFocusable = multiSource
         tvPickVideo.alpha = if (multiSource) 1f else 0.55f
@@ -374,7 +374,7 @@ class DetailActivity : Activity() {
             }
         }
         val audio = audios.getOrNull(audioOrdinal)
-        tvPickAudio.text = "音频：" + audioChipLabel(audio)
+        tvPickAudio.text = getString(R.string.detail_audio_item, audioChipLabel(audio))
         val multiAudio = audios.size > 1
         tvPickAudio.isFocusable = multiAudio
         tvPickAudio.alpha = if (multiAudio) 1f else 0.55f
@@ -383,7 +383,7 @@ class DetailActivity : Activity() {
             subOrdinal = autoSubtitleOrdinal(audios, subs)
         }
         val sub = subs.getOrNull(subOrdinal)
-        tvPickSubtitle.text = "字幕：" + subChipLabel(sub)
+        tvPickSubtitle.text = getString(R.string.home_diag_subtitle) + subChipLabel(sub)
         val hasSubs = subs.isNotEmpty()
         tvPickSubtitle.isFocusable = hasSubs
         tvPickSubtitle.alpha = if (hasSubs) 1f else 0.55f
@@ -411,7 +411,7 @@ class DetailActivity : Activity() {
             labels.clear()
             sources.forEachIndexed { i, s ->
                 val size = sizeLabel(s, runtime)
-                val mark = if (s.id in bad) "（上次崩溃）" else ""
+                val mark = if (s.id in bad) getString(R.string.detail_crash_mark) else ""
                 labels.add("${i + 1}. ${sourceLabel(s)}" + if (size.isEmpty()) mark else " · $size$mark")
             }
         }
@@ -430,7 +430,7 @@ class DetailActivity : Activity() {
         }
 
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("选择片源")
+            .setTitle(getString(R.string.detail_pick_source))
             .setAdapter(adapter) { d, which ->
                 d.dismiss()
                 sourceIdx = which
@@ -439,7 +439,7 @@ class DetailActivity : Activity() {
                 userPickedSub = false
                 refreshPickers()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .create()
         dialog.setOnShowListener {
             dialog.listView.choiceMode = ListView.CHOICE_MODE_SINGLE
@@ -459,7 +459,7 @@ class DetailActivity : Activity() {
         if (audios.size <= 1) return
         val labels = audios.mapIndexed { i, s -> audioLabel(s, i) }.toTypedArray()
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("选择音轨")
+            .setTitle(getString(R.string.detail_pick_audio))
             .setSingleChoiceItems(labels, audioOrdinal) { d, which ->
                 d.dismiss()
                 audioOrdinal = which
@@ -467,7 +467,7 @@ class DetailActivity : Activity() {
                 userPickedSub = false
                 refreshPickers()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -475,23 +475,23 @@ class DetailActivity : Activity() {
         val subs = SourcePicker.subtitleStreams(currentSource())
         if (subs.isEmpty()) return
         val labels = ArrayList<String>(subs.size + 1)
-        labels.add("关闭")
+        labels.add(getString(R.string.common_close))
         subs.forEach { labels.add(subLabel(it)) }
         val checked = if (subOrdinal < 0) 0 else subOrdinal + 1
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("选择字幕")
+            .setTitle(getString(R.string.detail_pick_sub))
             .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
                 d.dismiss()
                 subOrdinal = which - 1
                 userPickedSub = true
                 refreshPickers()
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
     private fun sourceLabel(src: MediaSource?): String {
-        if (src == null) return "自动"
+        if (src == null) return getString(R.string.common_auto)
         val v = src.videoStream
         val parts = ArrayList<String>(4)
         val h = SourcePicker.effectiveHeight(src)
@@ -510,7 +510,7 @@ class DetailActivity : Activity() {
             else -> v?.codec?.uppercase()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         }
         if ((v?.bitDepth ?: 0) > 8) parts.add("${v?.bitDepth}bit")
-        if (parts.isEmpty()) parts.add(src.name?.takeIf { it.isNotBlank() } ?: "默认片源")
+        if (parts.isEmpty()) parts.add(src.name?.takeIf { it.isNotBlank() } ?: getString(R.string.detail_source_default))
         return parts.joinToString(" ")
     }
 
@@ -527,20 +527,20 @@ class DetailActivity : Activity() {
         if (text.isNotEmpty()) {
             return if (ordinal >= 0) "${ordinal + 1}. $text" else text
         }
-        return s.displayTitle?.takeIf { it.isNotBlank() } ?: "音轨 ${ordinal + 1}"
+        return s.displayTitle?.takeIf { it.isNotBlank() } ?: getString(R.string.detail_audio_ordinal, ordinal + 1)
     }
 
     private fun subLabel(s: MediaStream): String {
         val parts = ArrayList<String>(3)
         langLabel(s.language)?.let { parts.add(it) }
-        if (s.isExternal) parts.add("外挂")
+        if (s.isExternal) parts.add(getString(R.string.detail_external))
         s.codec?.uppercase()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         val text = parts.joinToString(" ")
-        return text.ifEmpty { s.displayTitle?.takeIf { it.isNotBlank() } ?: "字幕" }
+        return text.ifEmpty { s.displayTitle?.takeIf { it.isNotBlank() } ?: getString(R.string.detail_subtitle) }
     }
 
     private fun audioChipLabel(s: MediaStream?): String {
-        if (s == null) return "自动"
+        if (s == null) return getString(R.string.common_auto)
         val parts = ArrayList<String>(2)
         langLabel(s.language)?.let { parts.add(it) }
         when {
@@ -552,9 +552,9 @@ class DetailActivity : Activity() {
     }
 
     private fun subChipLabel(s: MediaStream?): String {
-        if (s == null) return "关闭"
-        val parts = listOfNotNull(langLabel(s.language), if (s.isExternal) "外挂" else null)
-        return parts.joinToString(" ").ifEmpty { "字幕" }
+        if (s == null) return getString(R.string.common_close)
+        val parts = listOfNotNull(langLabel(s.language), if (s.isExternal) getString(R.string.detail_external) else null)
+        return parts.joinToString(" ").ifEmpty { getString(R.string.detail_subtitle) }
     }
 
     private fun sizeLabel(src: MediaSource, runtimeTicks: Long): String {
@@ -577,17 +577,17 @@ class DetailActivity : Activity() {
         val code = lang?.lowercase()?.substringBefore('-')?.take(3) ?: return null
         if (code.isEmpty()) return null
         return when (code) {
-            "chi", "zho", "zh" -> "中文"
-            "eng" -> "英语"
-            "jpn" -> "日语"
-            "kor" -> "韩语"
-            "tha" -> "泰语"
-            "fra", "fre" -> "法语"
-            "deu", "ger" -> "德语"
-            "spa" -> "西语"
-            "rus" -> "俄语"
-            "por" -> "葡语"
-            "ita" -> "意语"
+            "chi", "zho", "zh" -> getString(R.string.lang_zh)
+            "eng" -> getString(R.string.lang_en)
+            "jpn" -> getString(R.string.lang_ja)
+            "kor" -> getString(R.string.lang_ko)
+            "tha" -> getString(R.string.lang_th)
+            "fra", "fre" -> getString(R.string.lang_fr)
+            "deu", "ger" -> getString(R.string.lang_de)
+            "spa" -> getString(R.string.lang_es_short)
+            "rus" -> getString(R.string.lang_ru)
+            "por" -> getString(R.string.lang_pt_short)
+            "ita" -> getString(R.string.lang_it_short)
             "und" -> null
             else -> lang
         }
@@ -635,7 +635,7 @@ class DetailActivity : Activity() {
             return
         }
 
-        tvEpisodeLabel.text = "选集"
+        tvEpisodeLabel.text = getString(R.string.detail_episodes)
         scope.launch {
             val list = withContext(Dispatchers.IO) {
                 runCatching { App.repo.episodes(seriesId) }.getOrDefault(emptyList())
@@ -649,7 +649,7 @@ class DetailActivity : Activity() {
     }
 
     private fun applyEpisodes(list: List<BaseItem>, currentId: String) {
-        tvEpisodeLabel.text = "选集　共${list.size}集"
+        tvEpisodeLabel.text = getString(R.string.detail_episode_count, list.size)
         episodeAdapter.submit(list, currentId)
         applyLocalProgressToRow()
         item?.let { refreshPlayButtons(it) }
@@ -695,9 +695,9 @@ class DetailActivity : Activity() {
 
         val total = ep.runTimeTicks?.ticksToMs() ?: 0L
         view.findViewById<TextView>(R.id.tvActionMeta).text = if (total > 0L) {
-            "已看 ${formatDuration(pos)} / ${formatDuration(total)}"
+            getString(R.string.detail_watched_progress, formatDuration(pos), formatDuration(total))
         } else {
-            "已看 ${formatDuration(pos)}"
+            getString(R.string.detail_watched, formatDuration(pos))
         }
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)

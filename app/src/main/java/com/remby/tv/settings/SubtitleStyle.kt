@@ -2,14 +2,19 @@ package com.remby.tv.settings
 
 import android.graphics.Color
 import android.graphics.Typeface
+import androidx.annotation.StringRes
 import androidx.media3.ui.CaptionStyleCompat
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
 
-enum class SubtitleSize(val label: String, val fraction: Float) {
-    SMALL("小", 0.040f),
-    NORMAL("标准", 0.053f),
-    LARGE("大", 0.064f),
-    HUGE("特大", 0.080f),
+enum class SubtitleSize(@StringRes private val labelRes: Int, val fraction: Float) {
+    SMALL(R.string.size_small, 0.040f),
+    NORMAL(R.string.size_normal, 0.053f),
+    LARGE(R.string.size_large, 0.064f),
+    HUGE(R.string.size_huge, 0.080f),
     ;
+
+    val label: String get() = Strings.get(labelRes)
 
     companion object {
         fun from(value: String?): SubtitleSize =
@@ -17,12 +22,14 @@ enum class SubtitleSize(val label: String, val fraction: Float) {
     }
 }
 
-enum class SubtitleFont(val label: String, val typeface: Typeface?) {
-    DEFAULT("默认", null),
-    SANS("黑体", Typeface.SANS_SERIF),
-    SERIF("宋体", Typeface.SERIF),
-    MONO("等宽", Typeface.MONOSPACE),
+enum class SubtitleFont(@StringRes private val labelRes: Int, val typeface: Typeface?) {
+    DEFAULT(R.string.font_default, null),
+    SANS(R.string.font_sans, Typeface.SANS_SERIF),
+    SERIF(R.string.font_serif, Typeface.SERIF),
+    MONO(R.string.font_mono, Typeface.MONOSPACE),
     ;
+
+    val label: String get() = Strings.get(labelRes)
 
     companion object {
         fun from(value: String?): SubtitleFont =
@@ -30,13 +37,15 @@ enum class SubtitleFont(val label: String, val typeface: Typeface?) {
     }
 }
 
-enum class SubtitleColor(val label: String, val color: Int) {
-    WHITE("白色", Color.WHITE),
-    YELLOW("黄色", Color.YELLOW),
-    GREEN("绿色", Color.GREEN),
-    CYAN("青色", Color.CYAN),
-    PINK("粉色", Color.rgb(255, 170, 200)),
+enum class SubtitleColor(@StringRes private val labelRes: Int, val color: Int) {
+    WHITE(R.string.color_white, Color.WHITE),
+    YELLOW(R.string.color_yellow, Color.YELLOW),
+    GREEN(R.string.color_green, Color.GREEN),
+    CYAN(R.string.color_cyan, Color.CYAN),
+    PINK(R.string.color_pink, Color.rgb(255, 170, 200)),
     ;
+
+    val label: String get() = Strings.get(labelRes)
 
     companion object {
         fun from(value: String?): SubtitleColor =

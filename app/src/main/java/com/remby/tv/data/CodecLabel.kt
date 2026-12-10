@@ -1,6 +1,8 @@
 package com.remby.tv.data
 
 import com.remby.tv.App
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.settings.SourcePolicy
 
@@ -40,8 +42,8 @@ object CodecLabel {
         if (h <= 0) return null
         return when {
             h >= 2000 -> "4K"
-            h >= 1000 -> "高清"
-            h >= 500 -> "标清"
+            h >= 1000 -> Strings.get(R.string.codec_hd)
+            h >= 500 -> Strings.get(R.string.codec_sd)
             else -> null
         }
     }
@@ -62,6 +64,10 @@ object CodecLabel {
     private fun minutesLabel(ms: Long): String {
         val min = ms / 60_000L
         if (min <= 0) return ""
-        return if (min >= 60) "${min / 60} 小时 ${min % 60} 分" else "$min 分钟"
+        return if (min >= 60) {
+            Strings.get(R.string.runtime_hours_minutes, min / 60, min % 60)
+        } else {
+            Strings.get(R.string.runtime_minutes, min)
+        }
     }
 }

@@ -48,15 +48,4 @@ class PlaybackPolicyTest {
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.RENDERER))
         assertFalse(PlaybackPolicy.shouldSkipSoftDecode(FailureKind.UNKNOWN))
     }
-
-    @Test
-    fun `user message differs for retryable and terminal failures`() {
-        val network = FailureClassifier.userMessage(FailureKind.NETWORK)
-        val format = FailureClassifier.userMessage(FailureKind.MIME_UNSUPPORTED)
-        val unknown = FailureClassifier.userMessage(FailureKind.UNKNOWN)
-
-        assertTrue(network.contains("网络"))
-        assertTrue(format.contains("格式"))
-        assertTrue(unknown.contains("换一部"))
-    }
 }

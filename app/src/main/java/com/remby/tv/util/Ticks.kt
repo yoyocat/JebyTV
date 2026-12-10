@@ -1,5 +1,8 @@
 package com.remby.tv.util
 
+import com.remby.tv.R
+import com.remby.tv.ui.common.Strings
+
 const val TICKS_PER_SECOND = 10_000_000L
 private const val TICKS_PER_MS = 10_000L
 
@@ -21,18 +24,27 @@ fun formatDuration(ms: Long): String {
 }
 
 fun playButtonText(positionMs: Long): String =
-    if (positionMs > 30_000L) "继续播放 ${formatDuration(positionMs)}" else "开始播放"
+    if (positionMs > 30_000L) {
+        Strings.get(R.string.play_continue, formatDuration(positionMs))
+    } else {
+        Strings.get(R.string.play_start)
+    }
+
+fun runtimeMinutes(ms: Long): Int {
+    if (ms <= 0L) return 0
+    val totalMin = ms / 60_000L
+    return if (totalMin <= 0L) 0 else totalMin.toInt()
+}
 
 fun runtimeLabel(ms: Long): String {
-    if (ms <= 0L) return ""
-    val totalMin = ms / 60_000L
-    if (totalMin <= 0L) return ""
-    val h = totalMin / 60L
-    val m = totalMin % 60L
+    val totalMin = runtimeMinutes(ms)
+    if (totalMin <= 0) return ""
+    val h = totalMin / 60
+    val m = totalMin % 60
     return when {
-        h > 0L && m > 0L -> "${h}小时${m}分"
-        h > 0L -> "${h}小时"
-        else -> "${m}分"
+        h > 0 && m > 0 -> Strings.get(R.string.duration_hours_minutes, h, m)
+        h > 0 -> Strings.get(R.string.duration_hours, h)
+        else -> Strings.get(R.string.duration_minutes, m)
     }
 }
 

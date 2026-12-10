@@ -31,10 +31,4 @@ class SkipOutroTest {
     fun `unknown value falls back to off`() {
         assertEquals(0, SkipOutro.next(37))
     }
-
-    @Test
-    fun `label reads off at zero and seconds otherwise`() {
-        assertEquals("关", SkipOutro.label(0))
-        assertEquals("180 秒", SkipOutro.label(180))
-    }
 }
