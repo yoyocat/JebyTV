@@ -35,4 +35,24 @@ class SubtitlePolicyTest {
     fun `no preferred language never opens`() {
         assertFalse(SubtitlePolicy.autoOpens("eng", LangPrefs.NONE))
     }
+
+    @Test
+    fun `always-on falls back to any track when the preferred language is missing`() {
+        assertTrue(SubtitlePolicy.wantsAnyTrack(mode = 1, subtitleLang = "ja"))
+    }
+
+    @Test
+    fun `always-on does not fall back when subtitles are turned off`() {
+        assertFalse(SubtitlePolicy.wantsAnyTrack(mode = 1, subtitleLang = LangPrefs.NONE))
+    }
+
+    @Test
+    fun `auto mode never falls back to an arbitrary track`() {
+        assertFalse(SubtitlePolicy.wantsAnyTrack(mode = 0, subtitleLang = "ja"))
+    }
+
+    @Test
+    fun `off mode never falls back to an arbitrary track`() {
+        assertFalse(SubtitlePolicy.wantsAnyTrack(mode = 2, subtitleLang = "ja"))
+    }
 }

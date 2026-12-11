@@ -214,6 +214,7 @@ Send this ID to your provider</string>
     <string name="home_show_all_tabs">Show all</string>
     <string name="detail_video_item">Video: %1$s</string>
     <string name="detail_audio_item">Audio: %1$s</string>
+    <string name="detail_subtitle_item">Subtitles: %1$s</string>
     <string name="detail_crash_mark">\u0020(crashed last time)</string>
     <string name="detail_source_default">Default source</string>
     <string name="detail_pick_source">Choose source</string>

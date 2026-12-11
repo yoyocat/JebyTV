@@ -277,6 +277,8 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 模式仍是三档：**自动 / 一直开 / 一直关**。自动档的行为由上面那条策略决定；"一直开"不看语言，有字幕轨就选上；"一直关"直接不选。三档的语义差别足够清楚，不必再合并。
 
+「一直开」的"有就选上"包含一次兜底：偏好语言的字幕轨找不到时，退而选第一条 `isTrackSupported` 的轨，而不是一条都不开 —— 否则片源里没有日语字幕、偏好又设成日语，这一档就等于失效。字幕语言选「原声」（`LangPrefs.NONE`）时不兜底，那是明确的"不要字幕"。判断在 `SubtitlePolicy.wantsAnyTrack` 里，播放器的 `applySubtitleDecision` 只在 `wantSub == TRACK_AUTO`（首页直接起播、自动连播）时走这条路径；从详情页起播时播放器直接用详情页传过来的序号。
+
 ### 1.9 字幕长什么样
 
 默认是黑底白字，而且**每句字幕各带一个黑方块**，不是整块底板。根因不在我们的代码里：`PlayerView` 构造时调 `subtitleView.setUserDefaultStyle()`，它去读系统的 `CaptioningManager`，而 `CaptionStyle.DEFAULT` 的第二个参数就是 `Color.BLACK`（`0xFF000000`）。所以哪怕系统里从没配过无障碍字幕，拿到的也是白字压黑底。

@@ -384,7 +384,7 @@ class DetailActivity : Activity() {
             subOrdinal = autoSubtitleOrdinal(audios.getOrNull(audioOrdinal)?.language, subs)
         }
         val sub = subs.getOrNull(subOrdinal)
-        tvPickSubtitle.text = getString(R.string.home_diag_subtitle) + subChipLabel(sub)
+        tvPickSubtitle.text = getString(R.string.detail_subtitle_item, subChipLabel(sub))
         val hasSubs = subs.isNotEmpty()
         tvPickSubtitle.isFocusable = hasSubs
         tvPickSubtitle.alpha = if (hasSubs) 1f else 0.55f

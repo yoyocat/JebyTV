@@ -818,7 +818,11 @@ class PlayerActivity : Activity() {
         }
 
         val lang = App.subtitleLang
-        val ref = findTextTrack(p, lang) ?: return
+        var ref = findTextTrack(p, lang)
+        if (ref == null && SubtitlePolicy.wantsAnyTrack(mode, lang)) {
+            ref = firstSupportedTextTrack(p)
+        }
+        val picked = ref ?: return
         runCatching {
             val b = p.trackSelectionParameters.buildUpon()
             val codes = LangPrefs.codesFor(lang)
@@ -826,9 +830,18 @@ class PlayerActivity : Activity() {
             b.setSelectUndeterminedTextLanguage(false)
             b.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT)
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            b.setOverrideForType(TrackSelectionOverride(ref.group.mediaTrackGroup, ref.index))
+            b.setOverrideForType(TrackSelectionOverride(picked.group.mediaTrackGroup, picked.index))
             p.trackSelectionParameters = b.build()
         }
+    }
+
+    private fun firstSupportedTextTrack(p: Player): TrackRef? {
+        for (g in groupsOf(p, C.TRACK_TYPE_TEXT)) {
+            for (i in 0 until g.length) {
+                if (g.isTrackSupported(i)) return TrackRef(g, i)
+            }
+        }
+        return null
     }
 
     private fun findTextTrack(p: Player, lang: String): TrackRef? {

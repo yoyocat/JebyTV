@@ -7,4 +7,7 @@ object SubtitlePolicy {
         if (LangPrefs.isChinese(subtitleLang)) return true
         return !LangPrefs.matches(audioLang, subtitleLang)
     }
+
+    fun wantsAnyTrack(mode: Int, subtitleLang: String): Boolean =
+        mode == 1 && subtitleLang.isNotEmpty() && subtitleLang != LangPrefs.NONE
 }

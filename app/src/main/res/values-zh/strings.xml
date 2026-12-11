@@ -214,6 +214,7 @@
     <string name="home_show_all_tabs">全部显示</string>
     <string name="detail_video_item">视频：%1$s</string>
     <string name="detail_audio_item">音频：%1$s</string>
+    <string name="detail_subtitle_item">字幕：%1$s</string>
     <string name="detail_crash_mark">（上次崩溃）</string>
     <string name="detail_source_default">默认片源</string>
     <string name="detail_pick_source">选择片源</string>
