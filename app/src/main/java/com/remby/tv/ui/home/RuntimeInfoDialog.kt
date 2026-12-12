@@ -2,8 +2,6 @@ package com.remby.tv.ui.home
 
 import android.app.Dialog
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -14,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.remby.tv.R
 import com.remby.tv.ui.common.dp
+import com.remby.tv.ui.common.panelWindow
 
 class RuntimeInfoDialog(
     context: Context,
@@ -28,12 +27,7 @@ class RuntimeInfoDialog(
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(LayoutInflater.from(context).inflate(R.layout.dialog_runtime_info, null))
-
-        window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(context.dp(600), ViewGroup.LayoutParams.WRAP_CONTENT)
-            setGravity(Gravity.CENTER)
-        }
+        panelWindow(widthDp = 600)
 
         list = findViewById(R.id.listRuntime)!!
 

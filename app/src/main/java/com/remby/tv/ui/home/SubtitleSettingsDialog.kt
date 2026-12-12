@@ -99,7 +99,7 @@ class SubtitleSettingsDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(44),
+                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(40),
             ).apply { bottomMargin = context.dp(2) }
             background = resources.getDrawable(R.drawable.filter_value_bg, null)
             isFocusable = true

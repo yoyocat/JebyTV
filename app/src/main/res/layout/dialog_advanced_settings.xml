@@ -2,27 +2,28 @@
 
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:background="@drawable/menu_panel_bg"
     android:orientation="vertical"
     android:paddingLeft="20dp"
-    android:paddingTop="16dp"
+    android:paddingTop="14dp"
     android:paddingRight="20dp"
-    android:paddingBottom="16dp">
+    android:paddingBottom="12dp">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/settings_advanced"
         android:textColor="@color/text_primary"
-        android:textSize="22sp"
+        android:textSize="20sp"
         android:textStyle="bold" />
 
     <ScrollView
         android:id="@+id/svAdvanced"
         android:layout_width="match_parent"
-        android:layout_height="410dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
         android:scrollbars="none">
 
         <LinearLayout
@@ -35,9 +36,9 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:text="@string/adv_hint"
         android:textColor="@color/text_dim"
-        android:textSize="15sp" />
+        android:textSize="12sp" />
 
 </LinearLayout>

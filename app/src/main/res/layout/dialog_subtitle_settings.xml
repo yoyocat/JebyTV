@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="620dp"
+    android:layout_width="480dp"
     android:layout_height="wrap_content"
     android:background="@drawable/menu_panel_bg"
     android:orientation="vertical"
     android:paddingLeft="20dp"
-    android:paddingTop="16dp"
+    android:paddingTop="14dp"
     android:paddingRight="20dp"
-    android:paddingBottom="14dp">
+    android:paddingBottom="12dp">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="@string/sub_settings_title"
         android:textColor="@color/text_primary"
-        android:textSize="22sp"
+        android:textSize="20sp"
         android:textStyle="bold" />
 
     <FrameLayout
@@ -55,6 +55,6 @@
         android:layout_marginTop="8dp"
         android:text="@string/sub_settings_hint"
         android:textColor="@color/text_dim"
-        android:textSize="15sp" />
+        android:textSize="12sp" />
 
 </LinearLayout>

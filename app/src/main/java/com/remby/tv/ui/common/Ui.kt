@@ -1,7 +1,11 @@
 package com.remby.tv.ui.common
 
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -66,6 +70,15 @@ fun View.doOnceAfterLayout(action: () -> Unit) {
 
 fun Context.toast(msg: String) {
     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+}
+
+fun Dialog.panelWindow(widthDp: Int = 480, heightDp: Int? = null) {
+    window?.apply {
+        val height = heightDp?.let { context.dp(it) } ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        setLayout(context.dp(widthDp), height)
+        setGravity(Gravity.CENTER)
+    }
 }
 
 fun View.tvFocusScale(scale: Float = 1.06f, onFocus: (Boolean) -> Unit = {}) {

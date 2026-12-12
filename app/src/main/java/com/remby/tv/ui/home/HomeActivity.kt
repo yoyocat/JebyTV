@@ -2083,17 +2083,18 @@ class HomeActivity : Activity() {
                 pref.label
             }
         }
+        val title = if (isAudio) R.string.home_default_audio_lang else R.string.home_default_sub_lang
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(if (isAudio) getString(R.string.home_default_audio_lang) else getString(R.string.home_default_sub_lang))
+            .setTitle(title)
             .setSingleChoiceItems(names.toTypedArray(), current) { picked, which ->
                 val code = values[which].code
                 val stored = code.ifEmpty { null }
                 if (isAudio) App.session.audioLang = stored else App.session.subtitleLang = stored
                 picked.dismiss()
                 toast(
-                if (isAudio) getString(R.string.home_audio_item, App.audioLangLabel)
-                else getString(R.string.home_sub_item, App.subtitleLangLabel),
-            )
+                    if (isAudio) getString(R.string.home_audio_item, App.audioLangLabel)
+                    else getString(R.string.home_sub_item, App.subtitleLangLabel),
+                )
                 after?.invoke()
             }
             .setNegativeButton(getString(R.string.common_back)) { _, _ -> after?.invoke() }
