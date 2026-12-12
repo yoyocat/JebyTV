@@ -279,6 +279,8 @@ Media3 在 `release()` / detach surface 等不到播放线程退出时**不往�
 
 「一直开」的"有就选上"包含一次兜底：偏好语言的字幕轨找不到时，退而选第一条 `isTrackSupported` 的轨，而不是一条都不开 —— 否则片源里没有日语字幕、偏好又设成日语，这一档就等于失效。字幕语言选「原声」（`LangPrefs.NONE`）时不兜底，那是明确的"不要字幕"。判断在 `SubtitlePolicy.wantsAnyTrack` 里，播放器的 `applySubtitleDecision` 只在 `wantSub == TRACK_AUTO`（首页直接起播、自动连播）时走这条路径；从详情页起播时播放器直接用详情页传过来的序号。
 
+**显式选轨必须先打开这个类型。** `applyInitialTrackPrefs` 一上来就把 `C.TRACK_TYPE_TEXT` 设成 disabled，本意是不让渲染器自作主张开字幕。但 `DefaultTrackSelector` 里 `forceRendererDisabled = rendererDisabled || disabledTrackTypes.contains(type)`，这个判断压过一切 override —— 只调 `setOverrideForType` 不会把类型重新打开，字幕渲染器仍然是关的。所以详情页选了字幕却没反应，是这个原因，不是选错了轨。`overrideTrack` 现在一并 `setTrackTypeDisabled(g.type, false)`，音轨顺手也一致。
+
 ### 1.9 字幕长什么样
 
 默认是黑底白字，而且**每句字幕各带一个黑方块**，不是整块底板。根因不在我们的代码里：`PlayerView` 构造时调 `subtitleView.setUserDefaultStyle()`，它去读系统的 `CaptioningManager`，而 `CaptionStyle.DEFAULT` 的第二个参数就是 `Color.BLACK`（`0xFF000000`）。所以哪怕系统里从没配过无障碍字幕，拿到的也是白字压黑底。
@@ -779,13 +781,23 @@ Jellyfin 走的是 `/Videos/{itemId}/stream.{ext}?static=true`，token 参数名
 
 用户只填 `192.168.1.10:8096` 时不能一律补 `https://`：家里跑的 Emby / Jellyfin 默认就是明文 http 的 8096，补成 https 会直接 SSL 失败，而用户只是少打了几个字符。私有网段（10/8、172.16/12、192.168/16、127/8）补 http，其余补 https。规则放在 `ServerAddress` 里，可以单测。
 
-### 6.7 外挂字幕不接
+### 6.7 外挂字幕
 
-Emby / Jellyfin 把同名的 `xxx.srt` 列进 `MediaStreams` 并标 `IsExternal`，但文件不在容器里，ExoPlayer 根本看不到。更麻烦的是详情页和播放器都把"MediaStreams 里第几个字幕"当成"ExoPlayer 第几条文本轨"，一旦混进外挂字幕，序号整体错位 —— 表现是选了中文出来英文，或者干脆不出。
+Emby / Jellyfin 把同名的 `xxx.srt` 列进 `MediaStreams` 并标 `IsExternal`，但文件不在容器里。直接播原文件时 ExoPlayer 只看容器里的轨，这些轨不会出现在 `Tracks` 里 —— 不是 ExoPlayer 不支持外挂字幕，是没人把那个文件交给它。
 
-现在的做法是 `SourcePicker.subtitleStreams` 直接滤掉 `isExternal`：选单里只剩真正能播的内嵌轨，序号也对得上。宁可显示"无字幕"，也不给一个选了没反应的选项。
+接法是 `MediaItem.SubtitleConfiguration` + `/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/Stream.{ext}`。`DefaultMediaSourceFactory` 见到 `subtitleConfigurations` 会自己把正片和每条字幕合成 `MergingMediaSource`，所以正片那条链路一行没改。
 
-没走 side-load（`/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.{format}` + `SubtitleConfiguration`）是因为它挂在 `MergingMediaSource` 上：字幕请求 404 会把整条播放拖死，而不是静默降级。这条路没在真机上验过，不能上。
+**字幕不走远端 URL，先落到 `cacheDir` 再给 `file://`。** 坑不在合成，在错误处理：1.11.1 默认 `parseSubtitlesDuringExtraction = true`，字幕走 `ProgressiveMediaSource`，404 被 `DefaultLoadErrorHandlingPolicy` 重试 3 次（约 3 秒）后抛成整条播放错误；反而是标了 deprecated 的 `SingleSampleMediaSource` 路径默认 `treatLoadErrorsAsEndOfStream = true`，只丢字幕不丢播放。本地文件不会 404，这条死路就不存在了。下载 4 秒超时、上限 2MB，失败就静默退回无字幕 —— 老人不该看到"字幕下载失败"这种话。
+
+下完还要验一眼内容（`looksLikeSubtitle`：SRT/VTT 找 `-->`，ASS 找 `[Events]`）。200 但返回错误页、或者文件根本不是字幕时，Media3 的 `ParserException` 同样会把整条播放打断，这道检查比错误处理便宜。
+
+取扩展名要和文件本身一致（`subrip→srt`、`ass→ass`、`webvtt→vtt`），服务端才会直接吐原文件：Jellyfin 的 `SubtitleEncoder.GetSubtitles` 在 `info.Format == outputFormat` 时短路返回，不过 ffmpeg；`GetSubtitleStream` 还会检测字符集转成 UTF-8，所以 GBK 的 `.srt` 到这里已经是 UTF-8，客户端不用管编码。
+
+图形字幕（PGS / VobSub）不接：`IsTextSubtitleStream` 为 false 且 codec 不在文本白名单里的外挂轨，直接不进选单。位图字幕要另一套渲染路径，这个项目的场景里不值当。
+
+**选轨不能再用序号。** 内嵌轨按容器顺序排，外挂轨被合到最后，两边的第 N 条不是同一条 —— 拿 MediaStreams 的序号当 ExoPlayer 的轨道号，就会重演"选中文出英文"。现在外挂轨带 `id = "sub:<streamIndex>"`（`SubtitleConfiguration.setId`），选中时按 `Format.id` 精确匹配；内嵌轨仍走位置，但位置取自 `embeddedSubtitleStreams`，和外挂轨彻底分开。
+
+`subtitleStreams` 现在包含外挂文本轨（详情页选单里会显示"外挂"），`embeddedSubtitleStreams` 是原来那份只有内嵌的列表，给播放器做位置映射用。两者别再混用。
 
 ---
 
