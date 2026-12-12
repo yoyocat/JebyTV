@@ -49,7 +49,7 @@ class SettingsDialog(
 
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(context.dp(660), ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(context.dp(600), ViewGroup.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.CENTER)
         }
 
