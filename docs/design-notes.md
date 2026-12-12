@@ -705,11 +705,13 @@ AudioLanguages=chi|eng      0   ← | 不认
 
 ---
 
-## 6. 服务端接口（全部实测，没有一条是猜的）
+## 6. 服务端接口
+
+Emby 那部分是实测出来的。Jellyfin 那部分没有实机，是按 12.4.0 的 OpenAPI 和 12.x 服务端源码核对的行为，写在这里以便以后有人能复核。
 
 ### 6.1 请求头
 
-这套面板对 header 敏感，可用的组合：
+Emby 面板对 header 敏感，能用的还是老那套：
 
 ```
 X-Emby-Authorization: MediaBrowser Client="Emby", Device="remby",
@@ -717,7 +719,15 @@ X-Emby-Authorization: MediaBrowser Client="Emby", Device="remby",
 X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-Token
 ```
 
-**关键不是格式，而是 `DeviceId` 必须在面板设备白名单里，否则一律 403。** `CLIENT_NAME = "Emby"` / `CLIENT_VERSION = "4.8.0.80"` 是实测出来的组合，改之前得先确认面板白名单是否按它匹配。
+**关键不是格式，而是 `DeviceId` 必须在面板设备白名单里，否则一律 403。** `CLIENT_NAME = "Emby"` / `CLIENT_VERSION = "4.8.0.80"` 是实测出来的组合，改之前得先确认面板白名单是否按它匹配 —— 所以这两个值只留给 Emby，没动。
+
+Jellyfin 12.0 起把上面这些全归为 legacy：`EnableLegacyAuthorization` 默认 false，升级安装也会被迁移成 false，只剩两条路 —— `Authorization: MediaBrowser …` 和 `ApiKey=` 查询参数。而且 12.x 解析 `AuthenticateByName` 的 Client / DeviceId / Version **只**从 auth 头取，不读 `X-Emby-DeviceId`，所以只发老头的客户端连登录都是 400，不是 401，报错信息完全指不到原因。
+
+`EmbyClient` 因此按方言分开：Jellyfin 多带一个标准 `Authorization`（老的 `X-Emby-*` 保留，10.8 之前只认它），客户端名用 `JebyTV` + `versionName`；Emby 一个字节没变。scheme 必须写 `MediaBrowser`，12.x 只在 legacy 打开时才认 `Emby`。
+
+`detectKind` 探不到就返回 `UNKNOWN`，登录时按 Emby → Jellyfin 各试一次（400/401/404 才换，403 是设备白名单问题，换方言没用）。探不到就默认 Emby 的话，Jellyfin 12 上会卡在登录 400 且无从解释。
+
+列表和详情仍然走 `/Users/{uid}/Items*`、`/Users/{uid}/Views` 这套老路由：Jellyfin 12.4 里它们还在，只是标了 `Obsolete`、不出现在 Swagger。别为了"新"换成 `/Items?userId=` —— Emby 只认老这套，换了等于把 Emby 打断。
 
 所有请求共用一个 OkHttp 实例，连接池复用（RTT 205ms，握手很贵）。
 
@@ -734,6 +744,10 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 
 1. 路径是**小写** `videos`，且带 `emby` 前缀，不是 Emby 标准的 `/Videos/{id}/stream`
 2. `PlaySessionId` 要跟 `PlaybackInfo` 返回的那个一致，否则面板不认这个会话
+
+Jellyfin 走的是 `/Videos/{itemId}/stream.{ext}?static=true`，token 参数名是 `ApiKey=`；小写 `api_key=` 属 legacy，12.0 直接忽略。名字放在 `ServerProfile.tokenQueryParam` 里 —— Emby 只认小写，Jellyfin 10.8 起只认大写，写反了不报错，只是拿不到流。
+
+`/Videos/{id}/stream` 在 Jellyfin 12.4 的 OpenAPI 里没有 security，是匿名可读的，所以就算 token 没生效也还能播；但一旦以后加外挂字幕、转码、trickplay 这类需要鉴权的 URL，参数名写错就是 401。
 
 ### 6.3 列表请求体积
 
@@ -764,6 +778,14 @@ X-Emby-Client / X-Emby-DeviceId / X-Emby-DeviceName / X-Emby-Version / X-Emby-To
 ### 6.6 地址补全
 
 用户只填 `192.168.1.10:8096` 时不能一律补 `https://`：家里跑的 Emby / Jellyfin 默认就是明文 http 的 8096，补成 https 会直接 SSL 失败，而用户只是少打了几个字符。私有网段（10/8、172.16/12、192.168/16、127/8）补 http，其余补 https。规则放在 `ServerAddress` 里，可以单测。
+
+### 6.7 外挂字幕不接
+
+Emby / Jellyfin 把同名的 `xxx.srt` 列进 `MediaStreams` 并标 `IsExternal`，但文件不在容器里，ExoPlayer 根本看不到。更麻烦的是详情页和播放器都把"MediaStreams 里第几个字幕"当成"ExoPlayer 第几条文本轨"，一旦混进外挂字幕，序号整体错位 —— 表现是选了中文出来英文，或者干脆不出。
+
+现在的做法是 `SourcePicker.subtitleStreams` 直接滤掉 `isExternal`：选单里只剩真正能播的内嵌轨，序号也对得上。宁可显示"无字幕"，也不给一个选了没反应的选项。
+
+没走 side-load（`/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.{format}` + `SubtitleConfiguration`）是因为它挂在 `MergingMediaSource` 上：字幕请求 404 会把整条播放拖死，而不是静默降级。这条路没在真机上验过，不能上。
 
 ---
 
