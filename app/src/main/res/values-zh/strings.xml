@@ -9,17 +9,12 @@
     <string name="common_on">开</string>
     <string name="common_off">关</string>
     <string name="common_any">不限</string>
-    <string name="common_unspecified">不指定</string>
     <string name="common_loading">正在加载…</string>
     <string name="common_load_more_failed">加载更多失败，稍后再试</string>
     <string name="login_hint">第一次使用填一下账号，以后开机直接进</string>
     <string name="login_focus_hint">选中哪一格，键盘自己会出来</string>
-    <string name="login_server_hint">例如 http://192.168.1.10:8096</string>
-    <string name="login_username">用户名</string>
-    <string name="login_password">密码</string>
     <string name="login_action">登录</string>
     <string name="login_qr">手机扫码填账号</string>
-    <string name="login_same_wifi">电视和手机要连同一个 WiFi</string>
     <string name="login_need_server">请填写服务器地址</string>
     <string name="login_need_user">请填写用户名</string>
     <string name="login_need_password">请填写密码</string>
@@ -46,7 +41,6 @@
     <string name="player_buffering">正在缓冲…</string>
     <string name="player_opening">正在打开…</string>
     <string name="player_switching_decoder">正在换一种解码方式…</string>
-    <string name="player_restart">从头播放</string>
     <string name="player_forward">快进</string>
     <string name="player_rewind">快退</string>
     <string name="player_keep_tapping">继续点按加速</string>
@@ -100,7 +94,6 @@
     <string name="home_settings">设置</string>
     <string name="home_search">搜索</string>
     <string name="home_home">首页</string>
-    <string name="home_watch">观看</string>
     <string name="home_name">名称</string>
     <string name="home_year">年份</string>
     <string name="home_rating">评分</string>
@@ -228,7 +221,6 @@
     <string name="filter_checked">\u0020等 %1$d 项</string>
     <string name="filter_genre">类型</string>
     <string name="filter_language">语言</string>
-    <string name="filter_year">年份</string>
     <string name="filter_watch">观看</string>
     <string name="filter_recent_12">最近 12 个月</string>
     <string name="tab_settings_title">顶部标签与顺序</string>
@@ -312,5 +304,4 @@
     <string name="seconds">%1$d 秒</string>
     <string name="off">关</string>
     <string name="filter_watch_section">观看</string>
-    <string name="filter_type_title">类型</string>
 </resources>
