@@ -532,7 +532,6 @@ class DetailActivity : Activity() {
     private fun subLabel(s: MediaStream): String {
         val parts = ArrayList<String>(3)
         langLabel(s.language)?.let { parts.add(it) }
-        if (s.isExternal) parts.add(getString(R.string.detail_external))
         s.codec?.uppercase()?.takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         val text = parts.joinToString(" ")
         return text.ifEmpty { s.displayTitle?.takeIf { it.isNotBlank() } ?: getString(R.string.detail_subtitle) }
@@ -552,7 +551,7 @@ class DetailActivity : Activity() {
 
     private fun subChipLabel(s: MediaStream?): String {
         if (s == null) return getString(R.string.common_close)
-        val parts = listOfNotNull(langLabel(s.language), if (s.isExternal) getString(R.string.detail_external) else null)
+        val parts = listOfNotNull(langLabel(s.language))
         return parts.joinToString(" ").ifEmpty { getString(R.string.detail_subtitle) }
     }
 

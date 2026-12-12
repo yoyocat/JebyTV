@@ -17,7 +17,6 @@
     <string name="login_qr">Scan with your phone to fill in the account</string>
     <string name="login_need_server">Enter the server address</string>
     <string name="login_need_user">Enter your username</string>
-    <string name="login_need_password">Enter your password</string>
     <string name="login_signing_in">Signing in…</string>
     <string name="login_ok">Signed in</string>
     <string name="login_bad_credentials">Wrong username or password</string>
@@ -79,7 +78,6 @@ Try another one</string>
     <string name="detail_watched">Watched %1$s</string>
     <string name="detail_no_overview">No synopsis</string>
     <string name="detail_audio_ordinal">Audio %1$d</string>
-    <string name="detail_external">External</string>
     <string name="detail_episode_unknown">Episode ?</string>
     <string name="detail_continue">Continue</string>
     <string name="home_continue">Continue watching</string>

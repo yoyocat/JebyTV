@@ -147,7 +147,7 @@ object SourcePicker {
         src?.mediaStreams?.filter { it.isAudio }.orEmpty()
 
     fun subtitleStreams(src: MediaSource?): List<MediaStream> =
-        src?.mediaStreams?.filter { it.isSubtitle }.orEmpty()
+        src?.mediaStreams?.filter { it.isSubtitle && !it.isExternal }.orEmpty()
 
     fun audioPosition(src: MediaSource?, lang: String): Int =
         audioStreams(src).indexOfFirst { LangPrefs.matchesStream(it, lang) }

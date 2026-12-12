@@ -17,7 +17,6 @@
     <string name="login_qr">手机扫码填账号</string>
     <string name="login_need_server">请填写服务器地址</string>
     <string name="login_need_user">请填写用户名</string>
-    <string name="login_need_password">请填写密码</string>
     <string name="login_signing_in">正在登录…</string>
     <string name="login_ok">登录成功</string>
     <string name="login_bad_credentials">用户名或密码不对</string>
@@ -79,7 +78,6 @@
     <string name="detail_watched">已看 %1$s</string>
     <string name="detail_no_overview">暂无简介</string>
     <string name="detail_audio_ordinal">音轨 %1$d</string>
-    <string name="detail_external">外挂</string>
     <string name="detail_episode_unknown">第 ? 集</string>
     <string name="detail_continue">继续播放</string>
     <string name="home_continue">继续观看</string>
