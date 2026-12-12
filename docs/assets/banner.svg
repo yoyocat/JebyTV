@@ -31,8 +31,8 @@
   <!-- Title -->
   <g transform="translate(480 118)">
     <text x="0" y="58" fill="#F9FAFB" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="72" font-weight="700">JebyTV</text>
-    <text x="4" y="104" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="27" font-weight="600">捷播TV · 一台老电视，也能好好看片</text>
-    <text x="4" y="142" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="20">A calm Emby client for resource-constrained Android TV devices</text>
+    <text x="4" y="104" fill="#F5C842" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="27" font-weight="600">捷播TV · 轻点几下，好片速来</text>
+    <text x="4" y="142" fill="#9CA3AF" font-family="Segoe UI, sans-serif" font-size="20">A calm Emby client for Android TV. A few taps, and it plays.</text>
     <g transform="translate(4 174)">
       <rect x="0" y="0" width="126" height="34" rx="17" fill="#1F2937" stroke="#374151"/>
       <text x="63" y="23" text-anchor="middle" fill="#E5E7EB" font-family="Segoe UI, sans-serif" font-size="15">Kotlin · Media3</text>
