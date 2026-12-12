@@ -69,17 +69,7 @@
   <img src="docs/assets/generic-architecture.svg" alt="JebyTV 通用化架构" width="1000">
 </p>
 
-图中 **Pro 档是后续可选项，当前没有发布**：现在只有一个免费包，设备差异由客户端自动探测并适配，用户不用挑版本。Compose 外壳、libmpv 引擎、HDR 与音频直通细项都还没有进入交付物。
-
-服务端只提供文件流。客户端负责认证、浏览、选源、解码和进度回报；服务端差异收在 `EmbyAdapter` / `JellyfinAdapter` 与 `ServerProfile` 里，不散落在界面代码中。
-
-## 播放链路
-
-<p align="center">
-  <img src="docs/assets/playback-flow.svg" alt="播放决策流程图" width="1000">
-</p>
-
----
+图中 Pro 档当前没有发布。Compose 外壳、libmpv 引擎、HDR 与音频直通目前都还没做，将与 Pro 版一同发布。
 
 ## 技术栈
 
@@ -163,16 +153,26 @@ gradle assembleRelease -x :app:lintVitalRelease
 JebyTV/
 ├── app/
 │   ├── libs/                       # 本地 ZXing jar
-│   └── src/main/
-│       ├── java/com/remby/tv/
-│       │   ├── api/                # Emby / Jellyfin 适配与统一模型
-│       │   ├── capability/         # 设备能力探测与自适应参数
-│       │   ├── data/               # 会话、选源、筛选、语言偏好
-│       │   ├── net/LanBridge.kt    # 手机扫码输入通道
-│       │   ├── settings/           # 界面密度、选源、海报预设
-│       │   └── ui/                 # 登录 / 首页 / 详情 / 播放器
-│       └── res/                    # 布局、 drawable、主题
-├── docs/assets/                    # README 配图
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/remby/tv/
+│       │   │   ├── App.kt          # 进程级单例，持有会话与缓存
+│       │   │   ├── api/            # Emby / Jellyfin 适配与统一模型
+│       │   │   ├── capability/     # 设备能力探测与自适应参数
+│       │   │   ├── data/           # 账号、会话、选源、筛选、字幕策略、标签顺序
+│       │   │   ├── net/            # 扫码输入通道、服务器地址解析
+│       │   │   ├── player/         # 缓冲规划、失败分类、跳过片尾、剧集队列
+│       │   │   ├── settings/       # 界面密度、播放选项、字幕样式、预设
+│       │   │   ├── ui/             # 登录 / 首页 / 详情 / 播放器
+│       │   │   └── util/           # 时长换算、集数标签
+│       │   └── res/                # 布局、drawable、主题
+│       └── test/                   # 选源、账号、播放策略等单元测试
+├── docs/
+│   ├── assets/                     # README 配图
+│   ├── design-notes.md             # 设计决策与踩坑记录
+│   └── 实现计划.md、通用化方案.md    # 阶段性方案，历史存档
+├── scripts/                        # 本机打包、签名 Secrets 设置
+├── tools/                          # 开发期辅助脚本
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── gradle.properties

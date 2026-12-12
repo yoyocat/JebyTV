@@ -69,17 +69,7 @@ Automatic source, audio track and subtitle selection — a few presses on the re
   <img src="docs/assets/generic-architecture.svg" alt="JebyTV generic architecture" width="1000">
 </p>
 
-The **Pro tier in the diagram is a future option and has not been released**: there is one free build today, and device differences are detected and adapted automatically, so there is no version for the user to pick. The Compose shell, libmpv engine, and the HDR and audio passthrough details are not part of the shipped build.
-
-The server only provides file streams. The client handles authentication, browsing, source picking, decoding and progress reporting; server differences live in `EmbyAdapter` / `JellyfinAdapter` and `ServerProfile`, not scattered through the UI code.
-
-## Playback flow
-
-<p align="center">
-  <img src="docs/assets/playback-flow.svg" alt="Playback decision flow" width="1000">
-</p>
-
----
+The Pro tier in the diagram is not released yet. The Compose shell, libmpv engine, HDR and audio passthrough are not built either, and will ship together with the Pro tier.
 
 ## Tech stack
 
@@ -163,16 +153,26 @@ The output is at `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`, al
 JebyTV/
 ├── app/
 │   ├── libs/                       # local ZXing jar
-│   └── src/main/
-│       ├── java/com/remby/tv/
-│       │   ├── api/                # Emby / Jellyfin adapters and shared models
-│       │   ├── capability/         # device probe and adaptive parameters
-│       │   ├── data/               # session, source picking, filters, language prefs
-│       │   ├── net/LanBridge.kt    # phone QR input channel
-│       │   ├── settings/           # interface density, source and poster presets
-│       │   └── ui/                 # login / home / detail / player
-│       └── res/                    # layouts, drawables, theme
-├── docs/assets/                    # README images
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/remby/tv/
+│       │   │   ├── App.kt          # process-wide singleton holding session and caches
+│       │   │   ├── api/            # Emby / Jellyfin adapters and shared models
+│       │   │   ├── capability/     # device probe and adaptive parameters
+│       │   │   ├── data/           # accounts, session, source picking, filters, subtitles, tab order
+│       │   │   ├── net/            # QR input channel, server address parsing
+│       │   │   ├── player/         # buffer plan, failure classes, outro skip, episode queue
+│       │   │   ├── settings/       # display density, playback options, subtitle style, presets
+│       │   │   ├── ui/             # login / home / detail / player
+│       │   │   └── util/           # duration and episode labels
+│       │   └── res/                # layouts, drawables, theme
+│       └── test/                   # unit tests for source picking, accounts, playback policy
+├── docs/
+│   ├── assets/                     # README images
+│   ├── design-notes.md             # design decisions and pitfalls
+│   └── 实现计划.md, 通用化方案.md    # staged plans, archived
+├── scripts/                        # local packaging, signing secret setup
+├── tools/                          # development helper scripts
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── gradle.properties
