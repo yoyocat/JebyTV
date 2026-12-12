@@ -827,10 +827,10 @@ class HomeActivity : Activity() {
     private fun hideTopMenu() {
         if (menuPanel.visibility != View.VISIBLE) return
         menuPanel.animate().cancel()
-        menuPanel.hide()
         menuPanel.alpha = 1f
         menuPanel.translationY = 0f
         focusTab(currentTabIndex)
+        menuPanel.hide()
     }
 
     private fun topMenuShowing(): Boolean = menuPanel.visibility == View.VISIBLE
@@ -1054,8 +1054,9 @@ class HomeActivity : Activity() {
         if (index !in tabs.indices) return
         tabInput = TabInput.PlacedByUs
         allowTabFocus(true)
+        rvTabs.scrollToPosition(index)
+        if (focusTabAt(index)) return
         rvTabs.post {
-            rvTabs.scrollToPosition(index)
             if (!focusTabAt(index)) afterLayoutOnce(rvTabs) { focusTabAt(index) }
         }
     }
