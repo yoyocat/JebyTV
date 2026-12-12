@@ -2015,50 +2015,21 @@ class HomeActivity : Activity() {
             .show()
     }
 
+    private var settingsFocus = 0
+
     private fun openSettings() {
-        val hidden = App.session.hiddenLibraryCount
-        val tabLabel = if (hidden > 0) getString(R.string.home_tabs_hidden, hidden) else getString(R.string.home_tabs)
-        val labels = arrayOf(
-            getString(R.string.home_autoplay_item, App.autoPlayNextLabel),
-            getString(R.string.home_skip_item, App.skipOutroLabel),
-            getString(
-                R.string.home_subtitle_summary,
-                App.subtitleModeLabel,
-                App.subtitleSize.label,
-                App.subtitleColor.label,
-                App.subtitleLangLabel,
-            ),
-            getString(R.string.home_audio_item, App.audioLangLabel),
-            tabLabel,
-            getString(R.string.home_library_defaults),
-            getString(R.string.home_advanced),
+        val dlg = SettingsDialog(
+            context = this,
+            startIndex = settingsFocus,
+            onSkipOutro = { pickSkipOutro() },
+            onSubtitles = { openSubtitleSettings() },
+            onAudioLang = { pickLanguage(isAudio = true) },
+            onTabs = { openTabSettings() },
+            onLibraryDefaults = { openLibraryDefaults() },
+            onAdvanced = { openAdvancedSettings() },
         )
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_settings_title, Version.label))
-            .setItems(labels) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> {
-                        App.session.autoPlayNext = !App.session.autoPlayNext
-                        toast(getString(R.string.home_autoplay_item, App.autoPlayNextLabel))
-                        reopenSettings()
-                    }
-
-                    1 -> pickSkipOutro()
-
-                    2 -> openSubtitleSettings()
-
-                    3 -> pickLanguage(isAudio = true)
-
-                    4 -> openTabSettings()
-
-                    5 -> openLibraryDefaults()
-
-                    6 -> openAdvancedSettings()
-                }
-            }
-            .setNegativeButton(getString(R.string.common_close), null)
-            .show()
+        dlg.setOnDismissListener { settingsFocus = dlg.focusIndex }
+        dlg.show()
     }
 
     private fun pickSkipOutro() {
@@ -2286,6 +2257,7 @@ class HomeActivity : Activity() {
                 for (id in ids) App.session.setLibraryHidden(id, id !in visible)
                 buildTabs(libs)
                 toast(getString(R.string.home_tabs_updated))
+                reopenSettings()
             },
         ).apply { setOnCancelListener { reopenSettings() } }.show()
     }
