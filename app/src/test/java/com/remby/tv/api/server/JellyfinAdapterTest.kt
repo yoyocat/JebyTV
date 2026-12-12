@@ -15,6 +15,7 @@ class JellyfinAdapterTest {
 
         assertEquals(ServerProfile.Kind.JELLYFIN, adapter.profile.kind)
         assertFalse(adapter.profile.imageTagRequired)
+        assertEquals("ApiKey", adapter.profile.tokenQueryParam)
         assertEquals(
             ServerProfile.DirectStreamUrl.PREFER_SERVER_THEN_CONSTRUCT,
             adapter.profile.directStreamUrl,
@@ -41,7 +42,8 @@ class JellyfinAdapterTest {
         assertTrue(url.contains("MediaSourceId=src"))
         assertTrue(url.contains("DeviceId=dev"))
         assertTrue(url.contains("PlaySessionId=sess"))
-        assertTrue(url.contains("api_key=tok"))
+        assertTrue(url.contains("ApiKey=tok"))
+        assertFalse(url.contains("api_key="))
     }
 
     @Test

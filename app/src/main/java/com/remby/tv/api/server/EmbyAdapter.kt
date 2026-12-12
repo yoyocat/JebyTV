@@ -13,6 +13,9 @@ class EmbyAdapter(
     token: String? = null,
     deviceId: String,
     deviceName: String = "remby",
+    clientName: String = EmbyClient.CLIENT_NAME,
+    clientVersion: String = EmbyClient.CLIENT_VERSION,
+    modernAuth: Boolean = false,
 ) : MediaServer {
 
     private val client = EmbyClient(
@@ -20,6 +23,9 @@ class EmbyAdapter(
         token = token,
         deviceId = deviceId,
         deviceName = deviceName,
+        clientName = clientName,
+        clientVersion = clientVersion,
+        modernAuth = modernAuth,
     )
     private val api = EmbyApi(client)
 
@@ -127,7 +133,14 @@ class EmbyAdapter(
         container: String?,
         playSessionId: String?,
         token: String?,
-    ): String = client.streamUrl(itemId, mediaSourceId, container, playSessionId, token)
+    ): String = client.streamUrl(
+        itemId = itemId,
+        mediaSourceId = mediaSourceId,
+        container = container,
+        playSessionId = playSessionId,
+        token = token,
+        tokenQueryParam = profile.tokenQueryParam,
+    )
 
     override fun posterUrl(item: BaseItem, maxHeight: Int): String? =
         client.posterUrl(item, maxHeight, requireTag = profile.imageTagRequired)

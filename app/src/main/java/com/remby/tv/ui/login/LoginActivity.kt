@@ -205,12 +205,6 @@ class LoginActivity : Activity() {
             etUser.showIme(0L)
             return
         }
-        if (pass.isEmpty()) {
-            setStatus(getString(R.string.login_need_password))
-            etPass.requestFocus()
-            etPass.showIme(0L)
-            return
-        }
 
         etPass.hideIme()
         setBusy(true, getString(R.string.login_connecting))
@@ -219,29 +213,13 @@ class LoginActivity : Activity() {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val deviceId = App.session.deviceId
-                    val kind = MediaServerFactory.detectKind(
+                    val detected = MediaServerFactory.detectKind(
                         baseUrl = server,
                         token = null,
                         deviceId = deviceId,
                     )
                     withContext(Dispatchers.Main) { setStatus(getString(R.string.login_signing_in)) }
-                    val api = MediaServerFactory.create(
-                        kind = kind,
-                        baseUrl = server,
-                        token = null,
-                        deviceId = deviceId,
-                    )
-                    val auth = api.authenticate(user, pass)
-                    val token = auth.accessToken
-                    val uid = auth.user?.id
-                    if (token.isNullOrEmpty() || uid.isNullOrEmpty()) {
-                        throw IllegalStateException(getString(R.string.login_no_token))
-                    }
-                    var deviceNote: String? = null
-                    runCatching { api.resume(uid, 1) }.onFailure { e ->
-                        if (e is EmbyException && e.isDeviceRejected) deviceNote = e.message
-                    }
-                    LoginResult(token, uid, deviceNote, kind)
+                    signIn(detected, server, user, pass, deviceId)
                 }
 
                 val (token, uid, deviceNote, serverKind) = result
@@ -266,6 +244,51 @@ class LoginActivity : Activity() {
                 }
             }
         }
+    }
+
+    private suspend fun signIn(
+        detected: ServerProfile.Kind,
+        server: String,
+        user: String,
+        pass: String,
+        deviceId: String,
+    ): LoginResult {
+        val candidates = if (detected == ServerProfile.Kind.UNKNOWN) {
+            listOf(ServerProfile.Kind.EMBY, ServerProfile.Kind.JELLYFIN)
+        } else {
+            listOf(detected)
+        }
+        var last: EmbyException? = null
+        for (kind in candidates) {
+            try {
+                return signInAs(kind, server, user, pass, deviceId)
+            } catch (e: EmbyException) {
+                if (e.status != 400 && e.status != 401 && e.status != 404) throw e
+                last = e
+            }
+        }
+        throw last ?: IllegalStateException(getString(R.string.login_no_token))
+    }
+
+    private suspend fun signInAs(
+        kind: ServerProfile.Kind,
+        server: String,
+        user: String,
+        pass: String,
+        deviceId: String,
+    ): LoginResult {
+        val api = MediaServerFactory.create(kind, server, null, deviceId)
+        val auth = api.authenticate(user, pass)
+        val token = auth.accessToken
+        val uid = auth.user?.id
+        if (token.isNullOrEmpty() || uid.isNullOrEmpty()) {
+            throw IllegalStateException(getString(R.string.login_no_token))
+        }
+        var deviceNote: String? = null
+        runCatching { api.resume(uid, 1) }.onFailure { e ->
+            if (e is EmbyException && e.isDeviceRejected) deviceNote = e.message
+        }
+        return LoginResult(token, uid, deviceNote, kind)
     }
 
     private fun leave() {

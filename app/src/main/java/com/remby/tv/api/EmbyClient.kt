@@ -26,6 +26,9 @@ class EmbyClient(
     var token: String? = null,
     var deviceId: String,
     var deviceName: String = "remby",
+    private val clientName: String = CLIENT_NAME,
+    private val clientVersion: String = CLIENT_VERSION,
+    private val modernAuth: Boolean = false,
 ) {
     var baseUrl: String = baseUrl.trim().trimEnd('/')
 
@@ -37,10 +40,10 @@ class EmbyClient(
     }
 
     private fun authHeader(): String = buildString {
-        append("MediaBrowser Client=\"").append(CLIENT_NAME)
+        append("MediaBrowser Client=\"").append(clientName)
         append("\", Device=\"").append(deviceName)
         append("\", DeviceId=\"").append(deviceId)
-        append("\", Version=\"").append(CLIENT_VERSION).append('"')
+        append("\", Version=\"").append(clientVersion).append('"')
         token?.takeIf { it.isNotEmpty() }?.let { append(", Token=\"").append(it).append('"') }
     }
 
@@ -49,12 +52,13 @@ class EmbyClient(
         val b = Request.Builder()
             .url(url)
             .header("X-Emby-Authorization", authHeader())
-            .header("X-Emby-Client", CLIENT_NAME)
+            .header("X-Emby-Client", clientName)
             .header("X-Emby-DeviceId", deviceId)
             .header("X-Emby-DeviceName", deviceName)
-            .header("X-Emby-Version", CLIENT_VERSION)
+            .header("X-Emby-Version", clientVersion)
             .header("Accept", "application/json")
             .header("User-Agent", Net.UA)
+        if (modernAuth) b.header("Authorization", authHeader())
         token?.takeIf { it.isNotEmpty() }?.let { b.header("X-Emby-Token", it) }
         return b
     }
@@ -71,6 +75,7 @@ class EmbyClient(
         container: String?,
         playSessionId: String?,
         token: String?,
+        tokenQueryParam: String = "api_key",
     ): String {
         val ext = container?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "mkv"
         val sb = StringBuilder(baseUrl)
@@ -78,7 +83,7 @@ class EmbyClient(
         sb.append("?DeviceId=").append(deviceId)
         sb.append("&MediaSourceId=").append(mediaSourceId)
         if (!playSessionId.isNullOrEmpty()) sb.append("&PlaySessionId=").append(playSessionId)
-        if (!token.isNullOrEmpty()) sb.append("&api_key=").append(token)
+        if (!token.isNullOrEmpty()) sb.append('&').append(tokenQueryParam).append('=').append(token)
         return sb.toString()
     }
 

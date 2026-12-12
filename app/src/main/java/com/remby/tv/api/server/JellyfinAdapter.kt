@@ -1,5 +1,6 @@
 package com.remby.tv.api.server
 
+import com.remby.tv.BuildConfig
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.MediaSource
 
@@ -7,12 +8,26 @@ class JellyfinAdapter private constructor(
     private val emby: EmbyAdapter,
 ) : MediaServer by emby {
 
+    companion object {
+        private const val CLIENT_NAME = "JebyTV"
+    }
+
     constructor(
         baseUrl: String,
         token: String? = null,
         deviceId: String,
         deviceName: String = "remby",
-    ) : this(EmbyAdapter(baseUrl, token, deviceId, deviceName))
+    ) : this(
+        EmbyAdapter(
+            baseUrl = baseUrl,
+            token = token,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            clientName = CLIENT_NAME,
+            clientVersion = BuildConfig.VERSION_NAME,
+            modernAuth = true,
+        )
+    )
 
     override val baseUrl: String get() = emby.baseUrl
     override val token: String? get() = emby.token
@@ -22,6 +37,7 @@ class JellyfinAdapter private constructor(
         kind = ServerProfile.Kind.JELLYFIN,
         imageTagRequired = false,
         directStreamUrl = ServerProfile.DirectStreamUrl.PREFER_SERVER_THEN_CONSTRUCT,
+        tokenQueryParam = "ApiKey",
     )
 
     override fun sourceUrl(
@@ -54,7 +70,7 @@ class JellyfinAdapter private constructor(
         sb.append("&MediaSourceId=").append(mediaSourceId)
         sb.append("&DeviceId=").append(deviceId)
         if (!playSessionId.isNullOrEmpty()) sb.append("&PlaySessionId=").append(playSessionId)
-        if (!token.isNullOrEmpty()) sb.append("&api_key=").append(token)
+        if (!token.isNullOrEmpty()) sb.append('&').append(profile.tokenQueryParam).append('=').append(token)
         return sb.toString()
     }
 

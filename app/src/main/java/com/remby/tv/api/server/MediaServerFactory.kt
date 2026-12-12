@@ -1,6 +1,7 @@
 package com.remby.tv.api.server
 
 import com.remby.tv.api.EmbyClient
+import com.remby.tv.api.Net
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -12,6 +13,9 @@ import java.util.concurrent.TimeUnit
 
 object MediaServerFactory {
 
+    private const val PROBE_TRIES = 2
+    private const val PROBE_TIMEOUT_SEC = 4L
+
     suspend fun detectKind(
         baseUrl: String,
         token: String?,
@@ -19,32 +23,38 @@ object MediaServerFactory {
         deviceName: String = "remby",
     ): ServerProfile.Kind = withContext(Dispatchers.IO) {
         val client = EmbyClient(baseUrl, token, deviceId, deviceName)
-        val probeClient = client.http.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .callTimeout(6, TimeUnit.SECONDS)
-            .build()
-        val request = Request.Builder()
-            .url(client.absolute("/System/Info/Public"))
-            .header("User-Agent", com.remby.tv.api.Net.UA)
-            .get()
-            .build()
-        runCatching {
-            probeClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val text = resp.body?.string().orEmpty()
-                val product = runCatching {
-                    Json.parseToJsonElement(text).jsonObject["ProductName"]?.jsonPrimitive?.contentOrNull
-                }.getOrNull()
-                product
-            }
-        }.getOrNull().let { product ->
-            if (product?.contains("jellyfin", true) == true) {
+        repeat(PROBE_TRIES) { attempt ->
+            val product = probeProduct(client, attempt) ?: return@repeat
+            return@withContext if (product.contains("jellyfin", true)) {
                 ServerProfile.Kind.JELLYFIN
             } else {
                 ServerProfile.Kind.EMBY
             }
         }
+        ServerProfile.Kind.UNKNOWN
+    }
+
+    private fun probeProduct(client: EmbyClient, attempt: Int): String? {
+        val timeout = PROBE_TIMEOUT_SEC + attempt * 3L
+        val probeClient = client.http.newBuilder()
+            .connectTimeout(timeout, TimeUnit.SECONDS)
+            .readTimeout(timeout, TimeUnit.SECONDS)
+            .callTimeout(timeout + 1, TimeUnit.SECONDS)
+            .build()
+        val request = Request.Builder()
+            .url(client.absolute("/System/Info/Public"))
+            .header("User-Agent", Net.UA)
+            .get()
+            .build()
+        return runCatching {
+            probeClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val text = resp.body?.string().orEmpty()
+                runCatching {
+                    Json.parseToJsonElement(text).jsonObject["ProductName"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+            }
+        }.getOrNull()
     }
 
     fun create(

@@ -37,6 +37,7 @@ data class Media3Config(
     val backBufferMs: Int,
     val targetBufferBytes: Int,
     val token: String?,
+    val modernAuth: Boolean = false,
 )
 
 class Media3Engine(
@@ -103,8 +104,14 @@ class Media3Engine(
             val okFactory = OkHttpDataSource.Factory(Net.http)
                 .setUserAgent(Net.UA)
                 .apply {
-                    config.token?.takeIf { it.isNotEmpty() }?.let {
-                        setDefaultRequestProperties(mapOf("X-Emby-Token" to it))
+                    config.token?.takeIf { it.isNotEmpty() }?.let { token ->
+                        setDefaultRequestProperties(
+                            if (config.modernAuth) {
+                                mapOf("Authorization" to "MediaBrowser Token=\"$token\"")
+                            } else {
+                                mapOf("X-Emby-Token" to token)
+                            },
+                        )
                     }
                 }
             val dsFactory = DefaultDataSource.Factory(context, okFactory)

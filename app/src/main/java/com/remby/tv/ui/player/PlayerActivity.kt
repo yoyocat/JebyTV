@@ -37,6 +37,7 @@ import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.MediaSource
 import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
+import com.remby.tv.api.server.ServerProfile
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
 import com.remby.tv.data.SubtitlePolicy
@@ -557,6 +558,7 @@ class PlayerActivity : Activity() {
             backBufferMs = buffer.backMs,
             targetBufferBytes = budget,
             token = App.session.token,
+            modernAuth = App.repo.server.profile.kind == ServerProfile.Kind.JELLYFIN,
         )
         val newEngine = Media3Engine(this, config)
         newEngine.player.addListener(object : Player.Listener {

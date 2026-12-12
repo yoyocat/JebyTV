@@ -7,6 +7,8 @@ data class ServerProfile(
 
     val imageTagRequired: Boolean = true,
     val directStreamUrl: DirectStreamUrl = DirectStreamUrl.PREFER_SERVER_THEN_CONSTRUCT,
+
+    val tokenQueryParam: String = "api_key",
 ) {
     enum class Kind { EMBY, JELLYFIN, UNKNOWN }
 
