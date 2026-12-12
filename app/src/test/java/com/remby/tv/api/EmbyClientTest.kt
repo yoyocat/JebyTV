@@ -61,4 +61,33 @@ class EmbyClientTest {
         assertTrue(legacy.endsWith("api_key=tok"))
         assertTrue(modern.endsWith("ApiKey=tok"))
     }
+
+    @Test
+    fun `subtitle url points at the stream endpoint`() {
+        val client = EmbyClient("https://example.invalid", "tok", "dev")
+
+        assertEquals(
+            "https://example.invalid/Videos/item/src/Subtitles/3/Stream.srt?api_key=tok",
+            client.subtitleUrl("item", "src", 3, "srt", "tok"),
+        )
+    }
+
+    @Test
+    fun `subtitle url honours the token parameter name`() {
+        val client = EmbyClient("https://example.invalid", "tok", "dev")
+
+        val modern = client.subtitleUrl("item", "src", 3, "ass", "tok", tokenQueryParam = "ApiKey")
+
+        assertEquals("https://example.invalid/Videos/item/src/Subtitles/3/Stream.ass?ApiKey=tok", modern)
+    }
+
+    @Test
+    fun `subtitle url drops the query when there is no token`() {
+        val client = EmbyClient("https://example.invalid", null, "dev")
+
+        assertEquals(
+            "https://example.invalid/Videos/item/src/Subtitles/1/Stream.vtt",
+            client.subtitleUrl("item", "src", 1, "vtt", null),
+        )
+    }
 }

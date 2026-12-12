@@ -87,6 +87,23 @@ class EmbyClient(
         return sb.toString()
     }
 
+    fun subtitleUrl(
+        itemId: String,
+        mediaSourceId: String,
+        index: Int,
+        format: String,
+        token: String?,
+        tokenQueryParam: String = "api_key",
+    ): String {
+        val sb = StringBuilder(baseUrl)
+        sb.append("/Videos/").append(itemId)
+        sb.append('/').append(mediaSourceId)
+        sb.append("/Subtitles/").append(index)
+        sb.append("/Stream.").append(format)
+        if (!token.isNullOrEmpty()) sb.append('?').append(tokenQueryParam).append('=').append(token)
+        return sb.toString()
+    }
+
     fun imageUrl(
         itemId: String,
         type: String = "Primary",

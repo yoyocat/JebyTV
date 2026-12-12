@@ -16,6 +16,7 @@ class EmbyAdapter(
     clientName: String = EmbyClient.CLIENT_NAME,
     clientVersion: String = EmbyClient.CLIENT_VERSION,
     modernAuth: Boolean = false,
+    private val tokenQueryParam: String = "api_key",
 ) : MediaServer {
 
     private val client = EmbyClient(
@@ -139,7 +140,22 @@ class EmbyAdapter(
         container = container,
         playSessionId = playSessionId,
         token = token,
-        tokenQueryParam = profile.tokenQueryParam,
+        tokenQueryParam = tokenQueryParam,
+    )
+
+    override fun subtitleUrl(
+        itemId: String,
+        mediaSourceId: String,
+        index: Int,
+        format: String,
+        token: String?,
+    ): String = client.subtitleUrl(
+        itemId = itemId,
+        mediaSourceId = mediaSourceId,
+        index = index,
+        format = format,
+        token = token,
+        tokenQueryParam = tokenQueryParam,
     )
 
     override fun posterUrl(item: BaseItem, maxHeight: Int): String? =

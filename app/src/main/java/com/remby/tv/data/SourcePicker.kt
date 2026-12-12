@@ -147,7 +147,30 @@ object SourcePicker {
         src?.mediaStreams?.filter { it.isAudio }.orEmpty()
 
     fun subtitleStreams(src: MediaSource?): List<MediaStream> =
-        src?.mediaStreams?.filter { it.isSubtitle && !it.isExternal }.orEmpty()
+        src?.mediaStreams?.filter { it.isSubtitle && (!it.isExternal || it.isTextSubtitle) }.orEmpty()
+
+    fun embeddedSubtitleStreams(src: MediaSource?): List<MediaStream> =
+        subtitleStreams(src).filterNot { it.isExternal }
+
+    fun subtitleKind(s: MediaStream): SubtitleKind? = when (s.codecLower) {
+        "subrip", "srt" -> SubtitleKind.SRT
+        "ass" -> SubtitleKind.ASS
+        "ssa" -> SubtitleKind.SSA
+        "webvtt", "vtt" -> SubtitleKind.VTT
+        else -> null
+    }
+
+    fun looksLikeSubtitle(kind: SubtitleKind, text: String): Boolean = when (kind) {
+        SubtitleKind.SRT, SubtitleKind.VTT -> text.contains("-->")
+        SubtitleKind.ASS, SubtitleKind.SSA -> text.contains("[Events]") || text.contains("Dialogue:")
+    }
+
+    enum class SubtitleKind(val ext: String, val mime: String) {
+        SRT("srt", "application/x-subrip"),
+        ASS("ass", "text/x-ssa"),
+        SSA("ssa", "text/x-ssa"),
+        VTT("vtt", "text/vtt"),
+    }
 
     fun audioPosition(src: MediaSource?, lang: String): Int =
         audioStreams(src).indexOfFirst { LangPrefs.matchesStream(it, lang) }

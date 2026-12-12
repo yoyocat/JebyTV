@@ -81,6 +81,15 @@ interface MediaServer {
         playSessionId: String?,
         token: String?,
     ): String
+
+    fun subtitleUrl(
+        itemId: String,
+        mediaSourceId: String,
+        index: Int,
+        format: String,
+        token: String?,
+    ): String
+
     fun posterUrl(item: BaseItem, maxHeight: Int = 320): String?
     fun thumbUrl(item: BaseItem, maxWidth: Int = 480): String?
 }

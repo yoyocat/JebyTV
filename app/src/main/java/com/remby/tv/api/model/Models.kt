@@ -106,6 +106,7 @@ data class MediaStream(
     @SerialName("DisplayTitle") val displayTitle: String? = null,
     @SerialName("IsDefault") val isDefault: Boolean = false,
     @SerialName("IsExternal") val isExternal: Boolean = false,
+    @SerialName("IsTextSubtitleStream") val isTextSubtitleStream: Boolean = false,
     @SerialName("Profile") val profile: String? = null,
 ) {
     val isVideo: Boolean get() = type.equals("Video", true)
@@ -113,12 +114,21 @@ data class MediaStream(
     val isSubtitle: Boolean get() = type.equals("Subtitle", true)
     val codecLower: String get() = codec?.lowercase() ?: ""
 
+    val isTextSubtitle: Boolean
+        get() = isSubtitle && (isTextSubtitleStream || codecLower in TEXT_SUBTITLE_CODECS)
+
     val effectiveHeight: Int
         get() = if (width > 0 && height > 0 && width > height * 16 / 9) {
             width * 9 / 16
         } else {
             height
         }
+
+    private companion object {
+        val TEXT_SUBTITLE_CODECS = setOf(
+            "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "ttml", "smi", "sami",
+        )
+    }
 }
 
 @Serializable

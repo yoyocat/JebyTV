@@ -10,6 +10,7 @@ class JellyfinAdapter private constructor(
 
     companion object {
         private const val CLIENT_NAME = "JebyTV"
+        private const val TOKEN_PARAM = "ApiKey"
     }
 
     constructor(
@@ -26,6 +27,7 @@ class JellyfinAdapter private constructor(
             clientName = CLIENT_NAME,
             clientVersion = BuildConfig.VERSION_NAME,
             modernAuth = true,
+            tokenQueryParam = TOKEN_PARAM,
         )
     )
 
@@ -37,7 +39,7 @@ class JellyfinAdapter private constructor(
         kind = ServerProfile.Kind.JELLYFIN,
         imageTagRequired = false,
         directStreamUrl = ServerProfile.DirectStreamUrl.PREFER_SERVER_THEN_CONSTRUCT,
-        tokenQueryParam = "ApiKey",
+        tokenQueryParam = TOKEN_PARAM,
     )
 
     override fun sourceUrl(

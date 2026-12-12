@@ -81,6 +81,25 @@ class JellyfinAdapterTest {
     }
 
     @Test
+    fun `subtitle url uses the jellyfin token parameter`() {
+        val adapter = JellyfinAdapter(
+            baseUrl = "https://example.invalid",
+            token = "tok",
+            deviceId = "dev",
+        )
+
+        val url = adapter.subtitleUrl(
+            itemId = "item",
+            mediaSourceId = "src",
+            index = 4,
+            format = "srt",
+            token = "tok",
+        )
+
+        assertEquals("https://example.invalid/Videos/item/src/Subtitles/4/Stream.srt?ApiKey=tok", url)
+    }
+
+    @Test
     fun `poster url works without image tag`() {
         val adapter = JellyfinAdapter(baseUrl = "https://example.invalid", deviceId = "dev")
 

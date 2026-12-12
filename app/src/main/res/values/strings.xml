@@ -78,6 +78,7 @@ Try another one</string>
     <string name="detail_watched">Watched %1$s</string>
     <string name="detail_no_overview">No synopsis</string>
     <string name="detail_audio_ordinal">Audio %1$d</string>
+    <string name="detail_external">External</string>
     <string name="detail_episode_unknown">Episode ?</string>
     <string name="detail_continue">Continue</string>
     <string name="home_continue">Continue watching</string>

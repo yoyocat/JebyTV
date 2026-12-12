@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ import android.widget.TextView
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaItem.SubtitleConfiguration
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -33,8 +35,10 @@ import com.remby.tv.App
 import com.remby.tv.BuildConfig
 import com.remby.tv.R
 import com.remby.tv.api.EmbyException
+import com.remby.tv.api.Net
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.api.model.MediaSource
+import com.remby.tv.api.model.MediaStream
 import com.remby.tv.api.model.audioStream
 import com.remby.tv.api.model.videoStream
 import com.remby.tv.api.server.ServerProfile
@@ -64,6 +68,8 @@ import com.remby.tv.util.episodeTitle
 import com.remby.tv.util.formatDuration
 import com.remby.tv.util.msToTicks
 import com.remby.tv.util.resumePositionMs
+import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import kotlinx.coroutines.CancellationException
@@ -75,6 +81,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 class PlayerActivity : Activity() {
 
@@ -144,6 +151,11 @@ class PlayerActivity : Activity() {
         private const val SLIDE_MS_PER_PX = 1.5f
 
         private const val SEEK_SETTLE_MS = 1_500L
+
+        private const val SUBTITLE_ID_PREFIX = "sub:"
+        private const val SUBTITLE_FETCH_TIMEOUT_MS = 4_000L
+        private const val MAX_SUBTITLE_BYTES = 2L * 1024 * 1024
+        private const val SUBTITLE_SNIFF_BYTES = 16 * 1024
 
         fun intentFor(
             context: Context,
@@ -533,11 +545,91 @@ class PlayerActivity : Activity() {
         trackInfoApplied = false
 
         applyInitialTrackPrefs(newEngine.player)
-        newEngine.prepare(buildMediaItem(src, url), resumeMs.coerceAtLeast(0L))
+        val mediaItem = buildMediaItem(src, url)
+        val sidecar = pendingSubtitle(src)
+        if (sidecar == null) {
+            newEngine.prepare(mediaItem, resumeMs.coerceAtLeast(0L))
+        } else {
+            scope.launch {
+                val config = fetchSubtitle(src, sidecar)
+                if (destroyed || engine !== newEngine) return@launch
+                val ready = if (config != null) {
+                    mediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
+                } else {
+                    mediaItem
+                }
+                newEngine.prepare(ready, resumeMs.coerceAtLeast(0L))
+            }
+        }
 
         startUiTicker()
         startWatchdog()
     }
+
+    private fun pendingSubtitle(src: MediaSource): MediaStream? {
+        val subs = SourcePicker.subtitleStreams(src)
+        if (subs.isEmpty()) return null
+        val want = when {
+            wantSub == SUB_OFF -> return null
+            wantSub >= 0 -> subs.getOrNull(wantSub)
+            else -> {
+                val mode = App.session.subtitleMode
+                if (mode == 2) return null
+                val audioLang = SourcePicker.preferredAudioStream(src, App.audioLang)?.language
+                if (mode == 0 && !SubtitlePolicy.autoOpens(audioLang, App.subtitleLang)) return null
+                subs.firstOrNull { LangPrefs.matchesStream(it, App.subtitleLang) }
+            }
+        } ?: return null
+        if (!want.isExternal) return null
+        return want.takeIf { SourcePicker.subtitleKind(it) != null }
+    }
+
+    private suspend fun fetchSubtitle(src: MediaSource, stream: MediaStream): SubtitleConfiguration? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val kind = SourcePicker.subtitleKind(stream) ?: return@runCatching null
+                val url = App.repo.server.subtitleUrl(
+                    itemId = itemId,
+                    mediaSourceId = src.id.ifEmpty { itemId },
+                    index = stream.index,
+                    format = kind.ext,
+                    token = App.session.token,
+                )
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", Net.UA)
+                    .build()
+                val bytes = Net.http.newBuilder()
+                    .callTimeout(SUBTITLE_FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .build()
+                    .newCall(request)
+                    .execute()
+                    .use { resp ->
+                        val body = resp.body ?: return@use null
+                        if (!resp.isSuccessful) return@use null
+                        if (body.contentLength() > MAX_SUBTITLE_BYTES) return@use null
+                        body.bytes()
+                    } ?: return@runCatching null
+                if (bytes.isEmpty()) return@runCatching null
+                val head = String(bytes, 0, minOf(bytes.size, SUBTITLE_SNIFF_BYTES), Charsets.UTF_8)
+                if (!SourcePicker.looksLikeSubtitle(kind, head)) {
+                    Log.w(TAG, "subtitle idx=${stream.index} not parseable, skipped")
+                    return@runCatching null
+                }
+
+                val file = File(cacheDir, "sub_${itemId}_${stream.index}.${kind.ext}")
+                file.writeBytes(bytes)
+                Log.i(TAG, "subtitle idx=${stream.index} ${kind.ext} ${bytes.size}B")
+
+                SubtitleConfiguration.Builder(Uri.fromFile(file))
+                    .setMimeType(kind.mime)
+                    .setLanguage(stream.language)
+                    .setLabel(stream.displayTitle ?: stream.language)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .setId(trackId(stream))
+                    .build()
+            }.getOrNull()
+        }
 
     private fun buildEngine(src: MediaSource): PlaybackEngine {
         val budget = App.bufferBudgetBytes
@@ -734,11 +826,42 @@ class PlayerActivity : Activity() {
     private fun applyTrackPick(p: Player, type: Int, ordinal: Int) {
         val groups = groupsOf(p, type)
         if (groups.isEmpty()) return
+        if (type == C.TRACK_TYPE_TEXT) {
+            val src = currentSource()
+            val want = SourcePicker.subtitleStreams(src).getOrNull(ordinal)
+            if (want != null && want.isExternal) {
+                val ref = findTextTrackById(p, trackId(want)) ?: return
+                if (!ref.group.isTrackSelected(ref.index)) overrideTrack(p, ref.group, ref.index)
+                return
+            }
+            if (want != null) {
+                val pos = SourcePicker.embeddedSubtitleStreams(src).indexOf(want)
+                if (pos >= 0) {
+                    applyTrackPickAt(p, groups, pos)
+                    return
+                }
+            }
+        }
+        applyTrackPickAt(p, groups, ordinal)
+    }
+
+    private fun applyTrackPickAt(p: Player, groups: List<Tracks.Group>, ordinal: Int) {
         val g = groups.firstOrNull { ordinal < it.length && it.isTrackSupported(ordinal) }
             ?: groups.firstOrNull { ordinal < it.length }
             ?: return
         if (!g.isTrackSelected(ordinal)) overrideTrack(p, g, ordinal)
     }
+
+    private fun findTextTrackById(p: Player, id: String): TrackRef? {
+        for (g in groupsOf(p, C.TRACK_TYPE_TEXT)) {
+            for (i in 0 until g.length) {
+                if (g.getTrackFormat(i).id == id) return TrackRef(g, i)
+            }
+        }
+        return null
+    }
+
+    private fun trackId(s: MediaStream): String = SUBTITLE_ID_PREFIX + s.index
 
     private fun disableSubtitles(p: Player) {
         runCatching {
@@ -761,6 +884,7 @@ class PlayerActivity : Activity() {
     private fun overrideTrack(p: Player, g: Tracks.Group, index: Int) {
         runCatching {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(g.type, false)
                 .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, index))
                 .build()
         }
@@ -860,7 +984,7 @@ class PlayerActivity : Activity() {
         }
 
         if (!anyTrackHasLanguage(p, C.TRACK_TYPE_TEXT)) {
-            val pos = SourcePicker.subtitleStreams(currentSource())
+            val pos = SourcePicker.embeddedSubtitleStreams(currentSource())
                 .indexOfFirst { LangPrefs.matchesStream(it, lang) }
             if (pos >= 0) {
                 val all = ArrayList<TrackRef>()
