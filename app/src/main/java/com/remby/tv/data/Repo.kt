@@ -21,7 +21,8 @@ class Repo(private val session: Session) {
         const val ITEM_CACHE_MAX = 8
         const val EPISODE_LIMIT = 500
         const val EPISODE_CACHE_MAX = 3
-        const val RESUME_MAX = 12
+        const val RESUME_MAX = 20
+        const val RESUME_FETCH = 24
     }
 
     @Volatile
@@ -55,6 +56,11 @@ class Repo(private val session: Session) {
         cached = null
         homeCache = null
         homeAt = 0L
+        libCache = null
+        itemCache.clear()
+        episodeCache.clear()
+        detailEpisode.clear()
+        localPositions.clear()
         App.clearLink()
     }
 
@@ -81,7 +87,7 @@ class Repo(private val session: Session) {
         val api = server
 
         val (resumeResult, recentResult) = coroutineScope {
-            val r = async { runCatching { api.resume(uid, 12) } }
+            val r = async { runCatching { api.resume(uid, RESUME_FETCH) } }
             val l = async { runCatching { api.latest(uid, 60) } }
             r.await() to l.await()
         }
@@ -118,9 +124,9 @@ class Repo(private val session: Session) {
 
         val data = HomeData(
             resume = resume
-                .filter { (it.userData?.playbackPositionTicks ?: 0L) > 0L }
+                .filter { it.userData?.played != true }
                 .filter { showAll || SourcePicker.likelyPlayable(it) }
-                .take(12),
+                .take(RESUME_MAX),
             recent = recent
                 .filter { it.isBrowsableType }
                 .filter { showAll || SourcePicker.likelyPlayable(it) }

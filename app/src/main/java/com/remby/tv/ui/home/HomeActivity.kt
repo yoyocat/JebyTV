@@ -38,9 +38,6 @@ import com.remby.tv.settings.LayoutPreset
 import com.remby.tv.settings.PosterPreset
 import com.remby.tv.settings.SkipOutro
 import com.remby.tv.settings.SourcePreset
-import com.remby.tv.settings.SubtitleColor
-import com.remby.tv.settings.SubtitleFont
-import com.remby.tv.settings.SubtitleSize
 import com.remby.tv.ui.common.allowOverflow
 import com.remby.tv.ui.common.autoIme
 import com.remby.tv.ui.common.displayProfile
@@ -227,6 +224,8 @@ class HomeActivity : Activity() {
     private lateinit var miSort: TextView
     private lateinit var miFilter: TextView
     private lateinit var miSettings: TextView
+    private lateinit var miSwitchUser: TextView
+    private lateinit var miLogout: TextView
     private lateinit var tvContinueTitle: TextView
     private lateinit var tvRecentTitle: TextView
     private lateinit var rvContinue: RecyclerView
@@ -290,6 +289,9 @@ class HomeActivity : Activity() {
 
     private var pendingTabKey: String? = null
 
+    private var shownAccount: String? = null
+    private var authExpired = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -297,6 +299,8 @@ class HomeActivity : Activity() {
             goLogin()
             return
         }
+
+        shownAccount = App.session.current?.key
 
         savedInstanceState?.let {
             restoreNav(it)
@@ -362,6 +366,11 @@ class HomeActivity : Activity() {
         super.onResume()
         if (!App.session.isLoggedIn) return
 
+        if (App.session.current?.key != shownAccount) {
+            resetForNewUser()
+            return
+        }
+
         val cached = App.repo.cachedHome()
         if (homeShown && cached != null) {
             renderHome(cached, keepFocus = true)
@@ -415,19 +424,13 @@ class HomeActivity : Activity() {
                 }
 
                 KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (currentFocus === firstMenuItem()) {
-                        hideTopMenu()
-                        return true
-                    }
-                    return super.onKeyDown(keyCode, event)
+                    moveTopMenuFocus(-1)
+                    return true
                 }
 
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (currentFocus === lastMenuItem()) {
-                        hideTopMenu()
-                        return true
-                    }
-                    return super.onKeyDown(keyCode, event)
+                    moveTopMenuFocus(1)
+                    return true
                 }
 
                 KeyEvent.KEYCODE_DPAD_LEFT,
@@ -532,6 +535,8 @@ class HomeActivity : Activity() {
         miSort = findViewById(R.id.miSort)
         miFilter = findViewById(R.id.miFilter)
         miSettings = findViewById(R.id.miSettings)
+        miSwitchUser = findViewById(R.id.miSwitchUser)
+        miLogout = findViewById(R.id.miLogout)
         tvContinueTitle = findViewById(R.id.tvContinueTitle)
         tvRecentTitle = findViewById(R.id.tvRecentTitle)
         rvContinue = findViewById(R.id.rvContinue)
@@ -782,6 +787,18 @@ class HomeActivity : Activity() {
             hideTopMenu()
             openFilterPanel()
         }
+        miSwitchUser.tvFocusScale(1.02f)
+        miSwitchUser.setOnClickListener {
+            hideTopMenu()
+            openUserSwitch()
+        }
+        miLogout.tvFocusScale(1.02f)
+        miLogout.setOnClickListener {
+            hideTopMenu()
+            App.session.logout()
+            App.repo.invalidate()
+            goLogin()
+        }
     }
 
     private fun showTopMenu() {
@@ -818,18 +835,33 @@ class HomeActivity : Activity() {
 
     private fun topMenuShowing(): Boolean = menuPanel.visibility == View.VISIBLE
 
-    private fun firstMenuItem(): View = if (miSort.visibility == View.VISIBLE) miSort else miSettings
+    private fun menuItems(): List<View> = listOfNotNull(
+        miSort.takeIf { it.visibility == View.VISIBLE },
+        miFilter.takeIf { it.visibility == View.VISIBLE },
+        miSettings,
+        miSwitchUser,
+        miLogout,
+    )
 
-    private fun lastMenuItem(): View = miSettings
+    private fun moveTopMenuFocus(delta: Int) {
+        val items = menuItems()
+        val from = items.indexOf(currentFocus)
+        val to = from + delta
+        if (from < 0 || to !in items.indices) {
+            hideTopMenu()
+            return
+        }
+        items[to].requestFocus()
+    }
 
     private data class SortOption(val by: String, val order: String, val label: String)
 
-    private val sortOptions = listOf(
+    private val sortOptions by lazy { listOf(
         SortOption("SortName", "Ascending", getString(R.string.home_name)),
         SortOption("DateCreated", "Descending", getString(R.string.home_recent)),
         SortOption("ProductionYear", "Descending", getString(R.string.home_year)),
         SortOption("CommunityRating", "Descending", getString(R.string.home_rating)),
-    )
+    ) }
 
     private val defaultSortIndex = 1
 
@@ -1630,6 +1662,7 @@ class HomeActivity : Activity() {
         st.loading = true
         val token = Any()
         st.token = token
+        val authToken = App.session.token
 
         val job = scope.launch {
             val added = ArrayList<BaseItem>()
@@ -1657,7 +1690,7 @@ class HomeActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                onError(e)
+                if (!handleAuth(e, authToken)) onError(e)
             } finally {
                 if (st.token === token) st.loading = false
             }
@@ -1683,6 +1716,7 @@ class HomeActivity : Activity() {
 
         val token = Any()
         homeToken = token
+        val authToken = App.session.token
         homeJob = scope.launch {
             try {
                 val data = withContext(Dispatchers.IO) { App.repo.loadHome(force) }
@@ -1690,6 +1724,7 @@ class HomeActivity : Activity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                if (handleAuth(e, authToken)) return@launch
                 if (homeToken === token && isHomeTab()) showStatus(friendly(e))
             } finally {
                 if (homeToken === token) homeLoading = false
@@ -1929,10 +1964,55 @@ class HomeActivity : Activity() {
         tvStatus.hide()
     }
 
-    private fun goLogin() {
-        PageStore.clear()
-        startActivity(Intent(this, LoginActivity::class.java))
-        finish()
+    private fun goLogin(adding: Boolean = false, expired: Boolean = false) {
+        if (!adding) PageStore.clear()
+        val intent = Intent(this, LoginActivity::class.java)
+        if (adding) intent.putExtra(LoginActivity.EXTRA_ADD, true)
+        if (expired) intent.putExtra(LoginActivity.EXTRA_EXPIRED, true)
+        startActivity(intent)
+        if (!adding) finish()
+    }
+
+    private fun handleAuth(e: Throwable, token: String?): Boolean {
+        if (e !is EmbyException || e.status != 401) return false
+        if (token == null || token != App.session.token) return false
+        if (authExpired) return true
+        authExpired = true
+        App.session.logout()
+        App.repo.invalidate()
+        toast(getString(R.string.home_auth_expired))
+        goLogin(expired = true)
+        return true
+    }
+
+    private fun openUserSwitch() {
+        val accounts = App.session.accounts
+        val currentKey = App.session.current?.key
+        val labels = accounts.map { a ->
+            if (a.key == currentKey) {
+                getString(R.string.home_user_current, a.displayName)
+            } else {
+                a.displayName
+            }
+        } + getString(R.string.home_user_add)
+
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(getString(R.string.home_user_title))
+            .setItems(labels.toTypedArray()) { dialog, which ->
+                dialog.dismiss()
+                val target = accounts.getOrNull(which)
+                if (target == null) {
+                    goLogin(adding = true)
+                    return@setItems
+                }
+                if (target.key == currentKey) return@setItems
+                App.session.switchTo(target)
+                App.repo.invalidate()
+                toast(getString(R.string.home_user_switched, target.displayName))
+                resetForNewUser()
+            }
+            .setNegativeButton(getString(R.string.common_close), null)
+            .show()
     }
 
     private fun openSettings() {
@@ -1941,19 +2021,17 @@ class HomeActivity : Activity() {
         val labels = arrayOf(
             getString(R.string.home_autoplay_item, App.autoPlayNextLabel),
             getString(R.string.home_skip_item, App.skipOutroLabel),
-            getString(R.string.home_subtitle_item, App.subtitleModeLabel),
             getString(
-                R.string.home_style_item,
+                R.string.home_subtitle_summary,
+                App.subtitleModeLabel,
                 App.subtitleSize.label,
-                App.subtitleFont.label,
                 App.subtitleColor.label,
+                App.subtitleLangLabel,
             ),
-            getString(R.string.home_lang_item, App.audioLangLabel, App.subtitleLangLabel),
+            getString(R.string.home_audio_item, App.audioLangLabel),
             tabLabel,
-            getString(R.string.home_tabs_order),
             getString(R.string.home_library_defaults),
             getString(R.string.home_advanced),
-            getString(R.string.home_sign_in_again),
         )
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(getString(R.string.home_settings_title, Version.label))
@@ -1968,28 +2046,15 @@ class HomeActivity : Activity() {
 
                     1 -> pickSkipOutro()
 
-                    2 -> {
-                        App.session.subtitleMode = (App.session.subtitleMode + 1) % 3
-                        toast(getString(R.string.home_subtitle_item, App.subtitleModeLabel))
-                    }
+                    2 -> openSubtitleSettings()
 
-                    3 -> openSubtitleStyle()
+                    3 -> pickLanguage(isAudio = true)
 
-                    4 -> openLanguagePrefs()
+                    4 -> openTabSettings()
 
-                    5 -> openTabVisibility()
+                    5 -> openLibraryDefaults()
 
-                    6 -> openTabOrder()
-
-                    7 -> openLibraryDefaults()
-
-                    8 -> openAdvancedSettings()
-
-                    9 -> {
-                        App.session.logout()
-                        App.repo.invalidate()
-                        goLogin()
-                    }
+                    6 -> openAdvancedSettings()
                 }
             }
             .setNegativeButton(getString(R.string.common_close), null)
@@ -2010,7 +2075,7 @@ class HomeActivity : Activity() {
                 toast(getString(R.string.home_skip_item, App.skipOutroLabel))
                 reopenSettings()
             }
-            .setNegativeButton(getString(R.string.common_cancel), null)
+            .backToSettings()
             .show()
     }
 
@@ -2020,25 +2085,23 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun openLanguagePrefs() {
-        val labels = arrayOf(
-            getString(R.string.home_audio_item, App.audioLangLabel),
-            getString(R.string.home_sub_item, App.subtitleLangLabel),
-        )
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_default_lang))
-            .setItems(labels) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> pickLanguage(isAudio = true)
-                    1 -> pickLanguage(isAudio = false)
-                }
-            }
-            .setNegativeButton(getString(R.string.common_back), null)
-            .show()
+    private fun AlertDialog.Builder.backToSettings(): AlertDialog.Builder =
+        setNegativeButton(getString(R.string.common_back)) { _, _ -> reopenSettings() }
+            .setOnCancelListener { reopenSettings() }
+
+    private var subtitleDialog: SubtitleSettingsDialog? = null
+
+    private fun openSubtitleSettings() {
+        val dlg = SubtitleSettingsDialog(this) {
+            pickLanguage(isAudio = false) { subtitleDialog?.refresh() }
+        }
+        dlg.setOnDismissListener { subtitleDialog = null }
+        dlg.setOnCancelListener { reopenSettings() }
+        subtitleDialog = dlg
+        dlg.show()
     }
 
-    private fun pickLanguage(isAudio: Boolean) {
+    private fun pickLanguage(isAudio: Boolean, after: (() -> Unit)? = { reopenSettings() }) {
         val values = LanguagePref.entries
         val saved = if (isAudio) App.session.audioLang else App.session.subtitleLang
         val current = values.indexOf(LanguagePref.from(saved))
@@ -2049,163 +2112,77 @@ class HomeActivity : Activity() {
                 pref.label
             }
         }
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(if (isAudio) getString(R.string.home_default_audio_lang) else getString(R.string.home_default_sub_lang))
-            .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
+            .setSingleChoiceItems(names.toTypedArray(), current) { picked, which ->
                 val code = values[which].code
                 val stored = code.ifEmpty { null }
                 if (isAudio) App.session.audioLang = stored else App.session.subtitleLang = stored
-                dialog.dismiss()
+                picked.dismiss()
                 toast(
                 if (isAudio) getString(R.string.home_audio_item, App.audioLangLabel)
                 else getString(R.string.home_sub_item, App.subtitleLangLabel),
             )
-                reopenLanguagePrefs()
+                after?.invoke()
             }
-            .setNegativeButton(getString(R.string.common_cancel), null)
-            .show()
+            .setNegativeButton(getString(R.string.common_back)) { _, _ -> after?.invoke() }
+            .create()
+        dialog.setOnCancelListener { after?.invoke() }
+        dialog.show()
     }
 
-    private fun reopenLanguagePrefs() {
-        window.decorView.post {
-            if (!isFinishing && !isDestroyed) openLanguagePrefs()
-        }
-    }
-
-    private fun openSubtitleStyle() {
-        val labels = arrayOf(
-            getString(R.string.home_size_item, App.subtitleSize.label),
-            getString(R.string.home_font_item, App.subtitleFont.label),
-            getString(R.string.home_color_item, App.subtitleColor.label),
-        )
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_style))
-            .setItems(labels) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> pickSubtitleSize()
-                    1 -> pickSubtitleFont()
-                    2 -> pickSubtitleColor()
-                }
-            }
-            .setNegativeButton(getString(R.string.common_back), null)
-            .show()
-    }
-
-    private fun pickSubtitleColor() {
-        val values = SubtitleColor.entries
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_color))
-            .setSingleChoiceItems(
-                values.map { it.label }.toTypedArray(),
-                App.subtitleColor.ordinal,
-            ) { dialog, which ->
-                App.session.subtitleColor = values[which].name
-                dialog.dismiss()
-                toast(getString(R.string.home_color_toast, values[which].label))
-                reopenSubtitleStyle()
-            }
-            .setNegativeButton(getString(R.string.common_cancel), null)
-            .show()
-    }
-
-    private fun pickSubtitleSize() {
-        val values = SubtitleSize.entries
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_size))
-            .setSingleChoiceItems(
-                values.map { it.label }.toTypedArray(),
-                App.subtitleSize.ordinal,
-            ) { dialog, which ->
-                App.session.subtitleSize = values[which].name
-                dialog.dismiss()
-                toast(getString(R.string.home_size_toast, values[which].label))
-                reopenSubtitleStyle()
-            }
-            .setNegativeButton(getString(R.string.common_cancel), null)
-            .show()
-    }
-
-    private fun pickSubtitleFont() {
-        val values = SubtitleFont.entries
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_font))
-            .setSingleChoiceItems(
-                values.map { it.label }.toTypedArray(),
-                App.subtitleFont.ordinal,
-            ) { dialog, which ->
-                App.session.subtitleFont = values[which].name
-                dialog.dismiss()
-                toast(getString(R.string.home_font_toast, values[which].label))
-                reopenSubtitleStyle()
-            }
-            .setNegativeButton(getString(R.string.common_cancel), null)
-            .show()
-    }
-
-    private fun reopenSubtitleStyle() {
-        window.decorView.post {
-            if (!isFinishing && !isDestroyed) openSubtitleStyle()
-        }
-    }
+    private var advancedDialog: AdvancedSettingsDialog? = null
 
     private fun openAdvancedSettings() {
-        val showAllLabel = if (App.session.showAll) getString(R.string.home_hide_unplayable) else getString(R.string.home_show_all)
-        val layout = App.layoutPreset
-        val source = App.sourcePreset
-        val poster = App.posterPreset
-        val labels = arrayOf(
-            showAllLabel,
-            getString(R.string.home_device_id_value, App.session.deviceId),
-            getString(R.string.home_density_item, layout.label),
-            getString(R.string.home_source_item, source.label),
-            getString(R.string.home_poster_item, poster.label),
-            getString(R.string.home_runtime),
+        val dlg = AdvancedSettingsDialog(
+            context = this,
+            onDeviceId = {
+                advancedDialog?.dismiss()
+                editDeviceId()
+            },
+            onRuntime = {
+                advancedDialog?.dismiss()
+                showRuntime()
+            },
+            onPlaybackLog = {
+                advancedDialog?.dismiss()
+                showPlaybackLog()
+            },
+            onRecreate = { recreate() },
+            onSourceChanged = {
+                CodecLabel.clear()
+                refreshAll()
+            },
+            onShowAllChanged = { refreshAll() },
         )
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_advanced))
-            .setItems(labels) { dialog, which ->
-                dialog.dismiss()
-                when (which) {
-                    0 -> {
-                        App.session.showAll = !App.session.showAll
-                        refreshAll()
-                    }
-                    1 -> editDeviceId()
-                    2 -> {
-                        val next = LayoutPreset.next(layout)
-                        App.session.layoutPreset = next.name
-                        toast(getString(R.string.home_density_item, next.label))
-                        recreate()
-                    }
-                    3 -> {
-                        val next = SourcePreset.next(source)
-                        App.session.sourcePreset = next.name
-                        CodecLabel.clear()
-                        refreshAll()
-                        toast(getString(R.string.home_source_item, next.label))
-                    }
-                    4 -> {
-                        val next = PosterPreset.next(poster)
-                        App.session.posterPreset = next.name
-                        toast(getString(R.string.home_poster_item, next.label))
-                        recreate()
-                    }
-                    5 -> showDiagnostics()
-                }
-            }
-            .setNegativeButton(getString(R.string.common_back), null)
-            .show()
+        dlg.setOnCancelListener { reopenSettings() }
+        advancedDialog = dlg
+        dlg.show()
     }
 
-    private fun showDiagnostics() {
-        val text = diagnosticsText()
+    private fun reopenAdvanced() {
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) openAdvancedSettings()
+        }
+    }
+
+    private fun showRuntime() {
+        val dlg = RuntimeInfoDialog(this, runtimeSections()) {
+            exportDiagnostics(runtimeExportText())
+        }
+        dlg.setOnDismissListener { reopenAdvanced() }
+        dlg.show()
+    }
+
+    private fun showPlaybackLog() {
+        val text = Diagnostics.dump()
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_runtime))
+            .setTitle(getString(R.string.adv_row_log))
             .setMessage(text)
             .setNeutralButton(getString(R.string.home_export)) { _, _ -> exportDiagnostics(text) }
             .setPositiveButton(getString(R.string.common_close), null)
             .show()
+            .apply { setOnDismissListener { reopenAdvanced() } }
     }
 
     private fun exportDiagnostics(text: String) {
@@ -2217,106 +2194,100 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun diagnosticsText(): String {
+    private fun runtimeSections(): List<RuntimeInfoDialog.Section> {
         val caps = App.capabilities
         val profile = App.runtimeProfile
         val display = displayProfile()
         val dm = resources.displayMetrics
-        val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: getString(R.string.home_not_measured)
+        val link = App.linkMbps?.let { String.format(java.util.Locale.US, "%.1f", it) }
+            ?: getString(R.string.home_not_measured)
         val server = runCatching { App.repo.server.profile }.getOrNull()
-        return buildString {
-            append(getString(R.string.home_diag_version)).append(Version.detail).append('\n')
-            append(getString(R.string.home_diag_profile)).append(profile.name).append('\n')
-            append(getString(R.string.home_diag_screen)).append(dm.widthPixels).append('x').append(dm.heightPixels)
-                .append(" @").append(String.format(java.util.Locale.US, "%.2f", dm.density)).append('\n')
-            append(getString(R.string.home_diag_density)).append(App.layoutPreset.label)
-                .append(
-                    getString(
-                        R.string.home_diag_density_value,
-                        String.format(java.util.Locale.US, "%.2f", display.scale),
-                        display.gridSpan,
-                    ),
-                )
-                .append('\n')
-            append(getString(R.string.home_diag_low_density)).append(display.lowDensityLarge).append('\n')
-            append(getString(R.string.home_diag_source)).append(App.sourcePreset.label).append('\n')
-            append(getString(R.string.home_diag_poster)).append(App.posterPreset.label).append('\n')
-            append(getString(R.string.home_diag_subtitle)).append(App.subtitleModeLabel)
-                .append("（").append(App.subtitleSize.label)
-                .append(" / ").append(App.subtitleFont.label)
-                .append(" / ").append(App.subtitleColor.label).append("）\n")
-            append(getString(R.string.home_diag_autoplay)).append(App.autoPlayNextLabel)
-                .append(getString(R.string.home_diag_skip)).append(App.skipOutroLabel).append('\n')
-            append(getString(R.string.home_diag_lang, App.audioLangLabel, App.subtitleLangLabel))
-                .append('\n')
-            if (server != null) {
-                append(getString(R.string.home_diag_server)).append(server.kind.name)
-                    .append(
-                        getString(
-                            R.string.home_diag_server_value,
-                            server.imageTagRequired,
-                            server.directStreamUrl.name,
-                        ),
-                    )
-                    .append('\n')
-            }
-            append("Android API：").append(caps.apiLevel).append('\n')
-            append(getString(R.string.home_diag_64)).append(caps.is64Bit).append('\n')
-            append(getString(R.string.home_diag_heap)).append(caps.memoryClassMb).append(" MB\n")
-            append(getString(R.string.home_diag_codecs)).append(caps.videoCodecs.size + caps.audioCodecs.size).append('\n')
-            append("HDR：").append(caps.supportsHdr).append('\n')
-            append(getString(R.string.home_diag_link)).append(link).append(" Mbps\n\n")
-            append(Diagnostics.dump())
+
+        val heap = if (caps.heapLimitMb > caps.memoryClassMb) {
+            getString(R.string.adv_heap_value, caps.heapLimitMb, caps.memoryClassMb)
+        } else {
+            caps.heapLimitMb.toString() + " MB"
         }
+
+        val device = listOf(
+            label(R.string.home_diag_version) to Version.detail,
+            label(R.string.home_diag_profile) to profile.name,
+            label(R.string.home_diag_screen) to
+                dm.widthPixels.toString() + "×" + dm.heightPixels + " @" +
+                String.format(java.util.Locale.US, "%.2f", dm.density),
+            label(R.string.home_diag_density) to App.layoutPreset.label + getString(
+                R.string.home_diag_density_value,
+                String.format(java.util.Locale.US, "%.2f", display.scale),
+                display.gridSpan,
+            ),
+            label(R.string.home_diag_low_density) to display.lowDensityLarge.toString(),
+            label(R.string.diag_label_api) to caps.apiLevel.toString(),
+            label(R.string.home_diag_64) to caps.is64Bit.toString(),
+            label(R.string.home_diag_heap) to heap,
+            label(R.string.home_diag_codecs) to (caps.videoCodecs.size + caps.audioCodecs.size).toString(),
+            label(R.string.diag_label_hdr) to caps.supportsHdr.toString(),
+        )
+
+        val settings = ArrayList<Pair<String, String>>()
+        settings.add(label(R.string.home_diag_source) to App.sourcePreset.label)
+        settings.add(label(R.string.home_diag_poster) to App.posterPreset.label)
+        settings.add(
+            label(R.string.home_diag_subtitle) to
+                App.subtitleModeLabel + "（" + App.subtitleSize.label + " / " +
+                App.subtitleFont.label + " / " + App.subtitleColor.label + "）",
+        )
+        settings.add(label(R.string.home_diag_autoplay) to App.autoPlayNextLabel)
+        settings.add(label(R.string.diag_label_skip) to App.skipOutroLabel)
+        settings.add(label(R.string.diag_label_audio) to App.audioLangLabel)
+        settings.add(label(R.string.diag_label_subtitle) to App.subtitleLangLabel)
+        if (server != null) {
+            settings.add(
+                label(R.string.home_diag_server) to server.kind.name + getString(
+                    R.string.home_diag_server_value,
+                    server.imageTagRequired,
+                    server.directStreamUrl.name,
+                ),
+            )
+        }
+        settings.add(label(R.string.home_diag_link) to link + " Mbps")
+
+        return listOf(
+            RuntimeInfoDialog.Section(getString(R.string.adv_diag_local), device),
+            RuntimeInfoDialog.Section(getString(R.string.adv_diag_settings), settings),
+        )
     }
 
-    private fun openTabVisibility() {
+    private fun label(res: Int): String = getString(res).trimEnd('：', ':', ' ')
+
+    private fun runtimeExportText(): String = buildString {
+        for (section in runtimeSections()) {
+            append(section.title).append('\n')
+            for ((key, value) in section.rows) {
+                append(key).append(": ").append(value).append('\n')
+            }
+            append('\n')
+        }
+        append(Diagnostics.dump())
+    }
+
+    private fun openTabSettings() {
         val libs = App.repo.cachedLibraries().orEmpty()
         if (libs.isEmpty()) {
             toast(getString(R.string.home_tabs_not_ready))
             return
         }
-        val names = libs.map { it.name }.toTypedArray()
-        val draft = BooleanArray(libs.size) { !App.session.isLibraryHidden(libs[it].id) }
-
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle(getString(R.string.home_tabs_pick))
-            .setMultiChoiceItems(names, draft) { _, which, isChecked ->
-                draft[which] = isChecked
-            }
-            .setPositiveButton(getString(R.string.common_done)) { _, _ ->
-                for (i in libs.indices) {
-                    App.session.setLibraryHidden(libs[i].id, !draft[i])
-                }
-                buildTabs(libs)
-                toast(getString(R.string.home_tabs_updated))
-            }
-            .setNeutralButton(getString(R.string.home_show_all_tabs)) { _, _ ->
-                for (l in libs) App.session.setLibraryHidden(l.id, false)
-                buildTabs(libs)
-                toast(getString(R.string.home_tabs_restored))
-            }
-            .setNegativeButton(getString(R.string.common_cancel), null)
-            .show()
-    }
-
-    private fun openTabOrder() {
-        val libs = App.repo.cachedLibraries().orEmpty()
-            .filterNot { App.session.isLibraryHidden(it.id) }
-        if (libs.isEmpty()) {
-            toast(getString(R.string.home_tabs_not_ready))
-            return
-        }
-        TabOrderDialog(
+        TabSettingsDialog(
             context = this,
             libraries = libs,
             order = App.session.tabOrder(),
-            onApply = { ids ->
+            hidden = { App.session.isLibraryHidden(it) },
+            onApply = { ids, visible ->
                 App.session.setTabOrder(ids)
-                buildTabs(App.repo.cachedLibraries().orEmpty())
-                toast(getString(R.string.home_tabs_order_saved))
+                for (id in ids) App.session.setLibraryHidden(id, id !in visible)
+                buildTabs(libs)
+                toast(getString(R.string.home_tabs_updated))
             },
-        ).show()
+        ).apply { setOnCancelListener { reopenSettings() } }.show()
     }
 
     private fun openLibraryDefaults() {
@@ -2337,7 +2308,7 @@ class HomeActivity : Activity() {
                 d.dismiss()
                 openLibraryDefaultEditor(libs[which])
             }
-            .setNegativeButton(getString(R.string.common_back), null)
+            .backToSettings()
             .show()
     }
 
@@ -2382,7 +2353,7 @@ class HomeActivity : Activity() {
                     }
                 }
             }
-            .setNegativeButton(getString(R.string.common_back), null)
+            .backToSettings()
             .show()
     }
 
@@ -2395,8 +2366,9 @@ class HomeActivity : Activity() {
                 d.dismiss()
                 applyLibraryDefaults(lib.id)
                 toast(getString(R.string.home_default_sort, sortOptions[which].label))
+                reopenSettings()
             }
-            .setNegativeButton(getString(R.string.common_cancel), null)
+            .backToSettings()
             .show()
     }
 
@@ -2429,8 +2401,9 @@ class HomeActivity : Activity() {
                 App.session.setLibraryFilter(lib.id, next)
                 applyLibraryDefaults(lib.id)
                 toast(getString(R.string.home_library_filter, lib.name, describeFilter(next)))
+                reopenSettings()
             },
-        ).show()
+        ).apply { setOnCancelListener { reopenSettings() } }.show()
     }
 
     private fun applyLibraryDefaults(libId: String) {
@@ -2443,6 +2416,18 @@ class HomeActivity : Activity() {
             showCurrentPage()
             focusTab(currentTabIndex)
         }
+    }
+
+    private fun resetForNewUser() {
+        shownAccount = App.session.current?.key
+        drillStack.clear()
+        navFocus = null
+        restoreTarget = null
+        restoreArmed = false
+        tabSort.clear()
+        tabFilter.clear()
+        refreshAll()
+        focusTab(currentTabIndex)
     }
 
     private fun refreshAll() {
@@ -2478,14 +2463,16 @@ class HomeActivity : Activity() {
                     toast(getString(R.string.home_device_id_saved))
                     refreshAll()
                 }
+                reopenAdvanced()
             }
-            .setNegativeButton(getString(R.string.common_cancel), null)
+            .setNegativeButton(getString(R.string.common_cancel)) { _, _ -> reopenAdvanced() }
             .create()
 
         dialog.setOnShowListener {
             input.requestFocus()
             input.showIme(280L)
         }
+        dialog.setOnCancelListener { reopenAdvanced() }
         dialog.show()
     }
 

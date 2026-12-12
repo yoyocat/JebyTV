@@ -312,6 +312,7 @@
             android:id="@+id/miSettings"
             android:layout_width="200dp"
             android:layout_height="52dp"
+            android:layout_marginBottom="6dp"
             android:background="@drawable/tab_bg"
             android:clickable="true"
             android:focusable="true"
@@ -319,6 +320,35 @@
             android:paddingLeft="24dp"
             android:paddingRight="24dp"
             android:text="@string/home_settings"
+            android:textColor="@color/menu_item_text"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/miSwitchUser"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:layout_marginBottom="6dp"
+            android:background="@drawable/tab_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:text="@string/home_switch_user_menu"
+            android:textColor="@color/menu_item_text"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/miLogout"
+            android:layout_width="200dp"
+            android:layout_height="52dp"
+            android:background="@drawable/tab_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="24dp"
+            android:paddingRight="24dp"
+            android:text="@string/home_sign_in_again"
             android:textColor="@color/menu_item_text"
             android:textSize="20sp" />
     </LinearLayout>

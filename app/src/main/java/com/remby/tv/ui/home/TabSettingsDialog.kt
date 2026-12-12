@@ -13,30 +13,36 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.remby.tv.R
+import com.remby.tv.ui.common.dp
 import com.remby.tv.api.model.BaseItem
 import com.remby.tv.data.TabOrder
+import com.remby.tv.ui.common.tvFocusScale
 
-class TabOrderDialog(
+class TabSettingsDialog(
     context: Context,
     libraries: List<BaseItem>,
     order: List<String>,
-    private val onApply: (List<String>) -> Unit,
+    hidden: (String) -> Boolean,
+    private val onApply: (List<String>, Set<String>) -> Unit,
 ) : Dialog(context) {
 
     private val ids = ArrayList<String>(libraries.size)
 
     private val names = HashMap<String, String>(libraries.size * 2)
 
+    private val shown = HashMap<String, Boolean>(libraries.size * 2)
+
     private var index = 0
 
-    private var picked = false
+    private var saved = false
 
     private lateinit var list: LinearLayout
     private lateinit var sv: ScrollView
+    private lateinit var btnSave: TextView
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        setContentView(LayoutInflater.from(context).inflate(R.layout.dialog_tab_order, null))
+        setContentView(LayoutInflater.from(context).inflate(R.layout.dialog_tab_settings, null))
 
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -49,21 +55,26 @@ class TabOrderDialog(
 
         list = findViewById(R.id.listOrder)!!
         sv = findViewById(R.id.svOrder)!!
+        btnSave = findViewById(R.id.btnSaveTabs)!!
+        btnSave.tvFocusScale(1.02f)
+        btnSave.setOnClickListener { save() }
 
-        libraries.forEach { names[it.id] = it.name }
+        libraries.forEach {
+            names[it.id] = it.name
+            shown[it.id] = !hidden(it.id)
+        }
         ids.addAll(TabOrder.apply(libraries.map { it.id }, order))
 
         render()
-        setOnDismissListener { if (picked) onApply(ids.toList()) }
-    }
-
-    override fun onBackPressed() {
-        picked = false
-        dismiss()
+        setOnDismissListener {
+            if (saved) {
+                onApply(ids.toList(), ids.filter { shown[it] == true }.toSet())
+            }
+        }
     }
 
     private fun save() {
-        picked = true
+        saved = true
         dismiss()
     }
 
@@ -80,8 +91,21 @@ class TabOrderDialog(
                     return true
                 }
 
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (currentFocus !== btnSave) return super.dispatchKeyEvent(event)
+                    list.getChildAt(ids.lastIndex)?.requestFocus()
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (currentFocus === btnSave) return true
+                    if (list.indexOfChild(currentFocus) != ids.lastIndex) return super.dispatchKeyEvent(event)
+                    btnSave.requestFocus()
+                    return true
+                }
+
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    save()
+                    if (currentFocus === btnSave) save() else toggle()
                     return true
                 }
             }
@@ -90,6 +114,7 @@ class TabOrderDialog(
     }
 
     private fun move(delta: Int) {
+        if (currentFocus === btnSave) return
         val from = focusedIndex()
         val to = from + delta
         if (from !in ids.indices || to !in ids.indices) return
@@ -99,25 +124,28 @@ class TabOrderDialog(
         render(focusId = id)
     }
 
-    private fun focusedIndex(): Int =
-        list.indexOfChild(currentFocus).takeIf { it >= 0 } ?: index
+    private fun toggle() {
+        val id = ids.getOrNull(focusedIndex()) ?: return
+        shown[id] = shown[id] != true
+        render(focusId = id)
+    }
+
+    private fun focusedIndex(): Int {
+        val child = list.indexOfChild(currentFocus)
+        return if (child in ids.indices) child else index
+    }
 
     private fun render(focusId: String? = null) {
         list.removeAllViews()
         if (ids.isEmpty()) {
-            picked = false
+            saved = false
             return
         }
 
         ids.forEachIndexed { i, id ->
-            val tv = TextView(context, null, 0, R.style.FilterValue).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48),
-                ).apply { bottomMargin = dp(4) }
-                text = "${i + 1}.  ${names[id].orEmpty()}"
-                isClickable = false
-                setOnFocusChangeListener { _, has -> if (has) index = i }
-            }
+            val mark = if (shown[id] == true) "" else context.getString(R.string.tab_settings_hidden_mark)
+            val tv = row("${i + 1}.  ${names[id].orEmpty()}$mark")
+            tv.setOnFocusChangeListener { _, has -> if (has) index = i }
             list.addView(tv)
         }
 
@@ -126,11 +154,17 @@ class TabOrderDialog(
         list.getChildAt(index)?.let { v ->
             v.post {
                 v.requestFocus()
-                sv.smoothScrollTo(0, (v.top - dp(60)).coerceAtLeast(0))
+                sv.smoothScrollTo(0, (v.top - context.dp(60)).coerceAtLeast(0))
             }
         }
     }
 
-    private fun dp(v: Int): Int =
-        (v * context.resources.displayMetrics.density + 0.5f).toInt()
+    private fun row(label: String): TextView =
+        TextView(context, null, 0, R.style.FilterValue).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, context.dp(48),
+            ).apply { bottomMargin = context.dp(4) }
+            text = label
+        }
+
 }

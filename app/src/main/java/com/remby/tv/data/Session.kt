@@ -18,27 +18,83 @@ class Session(context: Context) {
         private const val SP_NAME = "remby_session"
 
         private const val DEVICE_ID_LEN = 16
+
+        private const val KEY_ACCOUNTS = "accounts"
+        private const val KEY_CURRENT = "current"
+        private const val KEY_SERVER = "server"
+        private const val KEY_LAST_USER = "lastUser"
+
+        private const val LEGACY_TOKEN = "token"
+        private const val LEGACY_USER_ID = "userId"
+        private const val LEGACY_USER_NAME = "userName"
+        private const val LEGACY_KIND = "serverKind"
+        private const val KEY_LIBRARIES = "libraries"
+        private const val KEY_LAST_ITEM = "lastItemId"
     }
 
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
 
-    var server: String
-        get() = sp.getString("server", null)
-            ?: BuildConfig.DEFAULT_SERVER
-        set(v) = sp.edit().putString("server", v.trim().trimEnd('/')).apply()
+    private class Holder(val account: Account?)
 
-    var token: String?
-        get() = sp.getString("token", null)
-        set(v) = sp.edit().putString("token", v).apply()
+    @Volatile
+    private var accountsCache: List<Account>? = null
 
-    var userId: String?
-        get() = sp.getString("userId", null)
-        set(v) = sp.edit().putString("userId", v).apply()
+    @Volatile
+    private var currentHolder: Holder? = null
 
-    var userName: String?
-        get() = sp.getString("userName", null)
-        set(v) = sp.edit().putString("userName", v).apply()
+    init {
+        migrateLegacy()
+    }
+
+    private var accountsRaw: String
+        get() = sp.getString(KEY_ACCOUNTS, "").orEmpty()
+        set(v) {
+            accountsCache = null
+            currentHolder = null
+            sp.edit().putString(KEY_ACCOUNTS, v).apply()
+        }
+
+    private var currentKey: String
+        get() = sp.getString(KEY_CURRENT, "").orEmpty()
+        set(v) {
+            currentHolder = null
+            sp.edit().putString(KEY_CURRENT, v).apply()
+        }
+
+    private fun stored(): List<Account> {
+        accountsCache?.let { return it }
+        val list = Accounts.decode(accountsRaw)
+        accountsCache = list
+        return list
+    }
+
+    val accounts: List<Account>
+        get() = Accounts.usable(stored())
+
+    val current: Account?
+        get() = (currentHolder ?: Holder(Accounts.find(stored(), currentKey)).also { currentHolder = it }).account
+
+    val server: String
+        get() = current?.server ?: sp.getString(KEY_SERVER, null) ?: BuildConfig.DEFAULT_SERVER
+
+    val token: String?
+        get() = current?.token
+
+    val userId: String?
+        get() = current?.userId
+
+    val userName: String?
+        get() = current?.userName
+
+    val serverKind: String
+        get() = current?.serverKind ?: "EMBY"
+
+    val isLoggedIn: Boolean
+        get() = current != null
+
+    val lastUserName: String
+        get() = sp.getString(KEY_LAST_USER, null) ?: current?.userName.orEmpty()
 
     var deviceId: String
         get() = sp.getString("deviceId", null)?.takeIf { it.isNotBlank() } ?: createDeviceId()
@@ -52,10 +108,6 @@ class Session(context: Context) {
         sp.edit().putString("deviceId", id).apply()
         return id
     }
-
-    var serverKind: String
-        get() = sp.getString("serverKind", "EMBY") ?: "EMBY"
-        set(v) = sp.edit().putString("serverKind", v).apply()
 
     var showAll: Boolean
         get() = sp.getBoolean("showAll", false)
@@ -111,13 +163,18 @@ class Session(context: Context) {
         get() = sp.getInt("skipOutroSec", 0)
         set(v) = sp.edit().putInt("skipOutroSec", v.coerceAtLeast(0)).apply()
 
+    private fun scoped(name: String): String {
+        val a = current ?: return name
+        return "${a.server}\t${a.userId}\t$name"
+    }
+
     var lastItemId: String?
-        get() = sp.getString("lastItemId", null)
-        set(v) = sp.edit().putString("lastItemId", v).apply()
+        get() = sp.getString(scoped(KEY_LAST_ITEM), null)
+        set(v) = sp.edit().putString(scoped(KEY_LAST_ITEM), v).apply()
 
     var librariesRaw: String?
-        get() = sp.getString("libraries", null)
-        set(v) = sp.edit().putString("libraries", v).apply()
+        get() = sp.getString(scoped(KEY_LIBRARIES), null)
+        set(v) = sp.edit().putString(scoped(KEY_LIBRARIES), v).apply()
 
     private var hiddenLibraries: String
         get() = sp.getString("hiddenLibraries", "").orEmpty()
@@ -145,9 +202,6 @@ class Session(context: Context) {
     fun setTabOrder(ids: List<String>) {
         tabOrderRaw = ids.joinToString(",")
     }
-
-    val isLoggedIn: Boolean
-        get() = !token.isNullOrEmpty() && !userId.isNullOrEmpty()
 
     private var libraryPrefsRaw: String
         get() = sp.getString("libraryPrefs", "").orEmpty()
@@ -205,16 +259,62 @@ class Session(context: Context) {
         userName: String,
         serverKind: String = "EMBY",
     ) {
+        val clean = server.trim().trimEnd('/')
+        val account = Account(clean, userId, userName, token, serverKind)
+        accountsRaw = Accounts.encode(Accounts.upsert(stored(), account))
+        currentKey = Accounts.key(account)
         sp.edit()
-            .putString("server", server.trim().trimEnd('/'))
-            .putString("token", token)
-            .putString("userId", userId)
-            .putString("userName", userName)
-            .putString("serverKind", serverKind)
+            .putString(KEY_SERVER, clean)
+            .putString(KEY_LAST_USER, userName)
+            .apply()
+    }
+
+    fun switchTo(account: Account) {
+        if (Accounts.find(stored(), account.key) == null) return
+        currentKey = account.key
+        sp.edit()
+            .putString(KEY_SERVER, account.server)
+            .putString(KEY_LAST_USER, account.displayName)
             .apply()
     }
 
     fun logout() {
-        sp.edit().remove("token").remove("userId").remove("userName").apply()
+        val a = current ?: return
+        accountsRaw = Accounts.encode(Accounts.remove(stored(), a))
+        currentKey = ""
+        sp.edit()
+            .putString(KEY_SERVER, a.server)
+            .putString(KEY_LAST_USER, a.displayName)
+            .apply()
+    }
+
+    private fun migrateLegacy() {
+        if (currentKey.isNotEmpty()) return
+        val token = sp.getString(LEGACY_TOKEN, null)
+        val uid = sp.getString(LEGACY_USER_ID, null)
+        if (token.isNullOrEmpty() || uid.isNullOrEmpty()) return
+        val server = (sp.getString(KEY_SERVER, null) ?: BuildConfig.DEFAULT_SERVER)
+            .trim()
+            .trimEnd('/')
+        if (server.isEmpty()) return
+
+        val account = Account(
+            server = server,
+            userId = uid,
+            userName = sp.getString(LEGACY_USER_NAME, null).orEmpty(),
+            token = token,
+            serverKind = sp.getString(LEGACY_KIND, null) ?: "EMBY",
+        )
+        accountsRaw = Accounts.encode(Accounts.upsert(stored(), account))
+        currentKey = Accounts.key(account)
+
+        val editor = sp.edit()
+            .remove(LEGACY_TOKEN)
+            .remove(LEGACY_USER_ID)
+            .remove(LEGACY_USER_NAME)
+            .remove(LEGACY_KIND)
+        sp.getString(KEY_LIBRARIES, null)?.let { editor.putString(scoped(KEY_LIBRARIES), it) }
+        sp.getString(KEY_LAST_ITEM, null)?.let { editor.putString(scoped(KEY_LAST_ITEM), it) }
+        editor.remove(KEY_LIBRARIES).remove(KEY_LAST_ITEM).apply()
     }
 }

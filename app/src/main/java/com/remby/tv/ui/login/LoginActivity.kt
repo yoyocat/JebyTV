@@ -45,6 +45,11 @@ private data class LoginResult(
 
 class LoginActivity : Activity() {
 
+    companion object {
+        const val EXTRA_ADD = "add_account"
+        const val EXTRA_EXPIRED = "auth_expired"
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var etServer: EditText
     private lateinit var etUser: EditText
@@ -59,10 +64,13 @@ class LoginActivity : Activity() {
     private val bridge = LanBridge()
     private var qrJob: Job? = null
     private var busy = false
+    private var addMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_login)
+
+        addMode = intent?.getBooleanExtra(EXTRA_ADD, false) == true
 
         etServer = findViewById(R.id.etServer)
         etUser = findViewById(R.id.etUser)
@@ -76,7 +84,7 @@ class LoginActivity : Activity() {
         findViewById<TextView>(R.id.tvVersion).text = Version.label
 
         etServer.setText(App.session.server)
-        etUser.setText(App.session.userName.orEmpty())
+        etUser.setText(if (addMode) "" else App.session.lastUserName)
 
         etServer.autoIme()
         etUser.autoIme()
@@ -89,10 +97,17 @@ class LoginActivity : Activity() {
             true
         }
 
+        if (addMode) setStatus(getString(R.string.login_add_hint))
+
         when {
             App.session.server.isEmpty() -> etServer.requestFocus()
+            addMode -> etUser.requestFocus()
             etPass.text.isEmpty() && etUser.text.isNotEmpty() -> etPass.requestFocus()
             else -> etUser.requestFocus()
+        }
+
+        if (intent?.getBooleanExtra(EXTRA_EXPIRED, false) == true) {
+            setStatus(getString(R.string.login_expired_hint))
         }
 
         setupQrBridge()
@@ -235,17 +250,26 @@ class LoginActivity : Activity() {
 
                 if (deviceNote != null) {
                     setBusy(false, getString(R.string.login_device_note, deviceNote, App.session.deviceId))
-                    btnLogin.postDelayed({ goHome() }, 1600L)
+                    btnLogin.postDelayed({ leave() }, 1600L)
                 } else {
                     setBusy(false, getString(R.string.login_ok))
-                    goHome()
+                    leave()
                 }
             } catch (e: Throwable) {
                 setBusy(false, friendlyError(e))
-                etPass.requestFocus()
-                etPass.showIme(200L)
+                if (e is EmbyException && e.status == 401) {
+                    etPass.requestFocus()
+                    etPass.selectAll()
+                    etPass.showIme(200L)
+                } else {
+                    btnLogin.requestFocus()
+                }
             }
         }
+    }
+
+    private fun leave() {
+        if (addMode) finish() else goHome()
     }
 
     private fun goHome() {
