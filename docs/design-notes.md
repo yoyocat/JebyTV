@@ -521,6 +521,8 @@ am_restart_activity  DetailActivity                  ← 返回时重新 onCreat
 
 但它有个反面的坑：**pre-draw 只在"下一帧真的画"时派发**，窗口静止时可能压根没有下一帧，监听器永远挂着。实测日志里 `apply ... hit=Hit(SEARCH, 0)` 之后本该出现的 `settle` 那行没打印。所以 `afterLayoutOnce()` = pre-draw + `postDelayed(48ms)` 兜底，谁先到谁干活。
 
+同一个坑的另一面：**布局没跑完时别调 `scrollToPosition`。** 冷启动首帧之前对标签条 `scrollToPosition(1)`，"首页"会被顶到最左边，"搜索"整个挤到屏幕外 —— 看着像少了个标签，按一下左键才回来。`LinearLayoutManager` 手里没有子 View 时把这个位置当**锚点**（从它开始往两边铺），不是"滚到看得见"；第二次打开正常只是因为 Activity 被复用、布局早就跑完了。现在 `focusTab()` 只在布局完成、holder 又确实拿不到（目标标签真在屏幕外）时才滚。
+
 ### 2.5 有 ViewHolder ≠ 用户看得见
 
 RecyclerView 会把被父 View 裁掉的那一排也布局出来，`requestFocus()` 照样返回 true，焦点框就停在屏幕外。必须用 `fullyVisible()` 判实际可见范围（留 2px 余量，免得布局舍入把"刚好贴边"判成不可见、来回滚）。

@@ -93,6 +93,8 @@ class HomeActivity : Activity() {
         private const val VISIBLE_SLACK = 2
 
         private const val DEFER_FALLBACK_MS = 48L
+
+        private const val TAB_SETTLE_TRIES = 2
     }
 
     private val gridSpan: Int by lazy { displayProfile().gridSpan }
@@ -1054,11 +1056,18 @@ class HomeActivity : Activity() {
         if (index !in tabs.indices) return
         tabInput = TabInput.PlacedByUs
         allowTabFocus(true)
-        rvTabs.scrollToPosition(index)
         if (focusTabAt(index)) return
-        rvTabs.post {
-            if (!focusTabAt(index)) afterLayoutOnce(rvTabs) { focusTabAt(index) }
+        afterLayoutOnce(rvTabs) { settleTab(index, TAB_SETTLE_TRIES) }
+    }
+
+    private fun settleTab(index: Int, tries: Int) {
+        if (focusTabAt(index)) return
+        if (rvTabs.childCount == 0) {
+            if (tries > 0) afterLayoutOnce(rvTabs) { settleTab(index, tries - 1) }
+            return
         }
+        rvTabs.scrollToPosition(index)
+        afterLayoutOnce(rvTabs) { focusTabAt(index) }
     }
 
     private fun allowTabFocus(allow: Boolean) {
