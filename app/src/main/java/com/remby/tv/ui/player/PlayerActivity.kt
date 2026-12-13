@@ -816,6 +816,7 @@ class PlayerActivity : Activity() {
             bufferMinMs = buffer.minMs,
             bufferMaxMs = buffer.maxMs,
             backBufferMs = buffer.backMs,
+            bitrateBps = src.bitrate,
             targetBufferBytes = budget,
             token = App.session.token,
             modernAuth = App.repo.server.profile.kind == ServerProfile.Kind.JELLYFIN,

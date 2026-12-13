@@ -19,11 +19,20 @@ class BufferPlanTest {
     private fun bytes(bitrate: Long, ms: Int): Long = bitrate / 8 * ms / 1000
 
     @Test
-    fun `日常码率前向拿到两分钟，回看约四十秒`() {
+    fun `日常码率前向走满三分钟，回看约四十秒`() {
         val p = plan(4_689_045)
         assertEquals(15_000, p.minMs)
-        assertEquals(120_000, p.maxMs)
+        assertEquals(180_000, p.maxMs)
         assertTrue("back=${p.backMs}", p.backMs in 36_000..40_000)
+    }
+
+    @Test
+    fun `低码率不再被时间闸门截在预算的三成`() {
+        val bitrate = 2_150_000L
+        val p = plan(bitrate)
+        val used = bytes(bitrate, p.maxMs) + bytes(bitrate, p.backMs)
+        assertTrue("只用了 $used 字节，预算 $budget", used > budget / 3)
+        assertEquals(180_000, p.maxMs)
     }
 
     @Test
@@ -84,14 +93,20 @@ class BufferPlanTest {
     fun `卡过一次之后起播门槛抬高`() {
         val p = plan(4_689_045, grown = true)
         assertEquals(25_000, p.minMs)
-        assertEquals(120_000, p.maxMs)
+        assertEquals(180_000, p.maxMs)
     }
 
     @Test
     fun `STANDARD 档位起播门槛更高`() {
         val p = plan(7_095_108, profile = RuntimeProfile.STANDARD)
         assertEquals(20_000, p.minMs)
-        assertEquals(120_000, p.maxMs)
+        assertTrue("前向 ${p.maxMs}ms", p.maxMs in 170_000..180_000)
+    }
+
+    @Test
+    fun `一次九十秒跳转落在缓冲内`() {
+        val p = plan(3_000_000)
+        assertTrue("前向 ${p.maxMs}ms 容不下一次 90s 跳转", p.maxMs > 90_000)
     }
 
     @Test

@@ -13,7 +13,7 @@ object BufferPlan {
     private const val GROW_MIN_MS = 10_000
     private const val GROW_MIN_CEILING_MS = 45_000
     private const val FLOOR_MS = 10_000
-    private const val FORWARD_MAX_MS = 120_000
+    private const val FORWARD_MAX_MS = 180_000
     private const val BACK_MIN_MS = 3_000
     private const val BACK_MAX_MS = 180_000
     private const val BACK_BUDGET_SHARE = 8

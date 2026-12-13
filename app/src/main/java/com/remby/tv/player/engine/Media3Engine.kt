@@ -34,6 +34,7 @@ data class Media3Config(
     val softwareOnly: Boolean,
     val videoNeedsFfmpeg: Boolean,
     val audioNeedsFfmpeg: Boolean,
+    val bitrateBps: Long,
     val bufferMinMs: Int,
     val bufferMaxMs: Int,
     val backBufferMs: Int,
@@ -130,7 +131,8 @@ class Media3Engine(
             Log.i(
                 TAG,
                 "engine buffer=${config.bufferMinMs}/${config.bufferMaxMs}ms " +
-                    "back=${config.backBufferMs}ms cap=${config.targetBufferBytes / 1024 / 1024}MB " +
+                    "back=${config.backBufferMs}ms br=${config.bitrateBps} " +
+                    "cap=${config.targetBufferBytes / 1024 / 1024}MB " +
                     "soft=${config.softwareOnly}",
             )
 
