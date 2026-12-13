@@ -315,4 +315,10 @@ Device ID: %2$s</string>
     <string name="seconds">%1$d s</string>
     <string name="off">Off</string>
     <string name="filter_watch_section">Watch state</string>
+    <string name="home_resume_remove">Remove from Continue watching</string>
+    <string name="home_resume_detail">Details</string>
+    <string name="home_resume_removed">Removed from Continue watching</string>
+    <string name="series_season_count">%1$d seasons</string>
+    <string name="series_play_ep">Play %1$s</string>
+    <string name="series_no_episodes">No episodes here yet</string>
 </resources>

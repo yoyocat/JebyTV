@@ -30,6 +30,8 @@ class Session(context: Context) {
         private const val LEGACY_KIND = "serverKind"
         private const val KEY_LIBRARIES = "libraries"
         private const val KEY_LAST_ITEM = "lastItemId"
+        private const val KEY_HIDDEN_RESUME = "hiddenResume"
+        private const val HIDDEN_RESUME_MAX = 200
     }
 
     private val sp: SharedPreferences =
@@ -191,6 +193,30 @@ class Session(context: Context) {
     var librariesRaw: String?
         get() = sp.getString(scoped(KEY_LIBRARIES), null)
         set(v) = sp.edit().putString(scoped(KEY_LIBRARIES), v).apply()
+
+    private var hiddenResumeRaw: String
+        get() = sp.getString(scoped(KEY_HIDDEN_RESUME), "").orEmpty()
+        set(v) = sp.edit().putString(scoped(KEY_HIDDEN_RESUME), v).apply()
+
+    fun hiddenResume(): Set<String> =
+        hiddenResumeRaw.split(',').filter { it.isNotBlank() }.toSet()
+
+    fun isResumeHidden(id: String): Boolean =
+        id.isNotEmpty() && hiddenResumeRaw.split(',').any { it == id }
+
+    fun hideResume(id: String) {
+        if (id.isEmpty()) return
+        val ids = hiddenResume().toMutableSet()
+        if (!ids.add(id)) return
+        hiddenResumeRaw = ids.toList().takeLast(HIDDEN_RESUME_MAX).joinToString(",")
+    }
+
+    fun unhideResume(id: String) {
+        if (id.isEmpty()) return
+        val ids = hiddenResume().toMutableSet()
+        if (!ids.remove(id)) return
+        hiddenResumeRaw = ids.joinToString(",")
+    }
 
     private var hiddenLibraries: String
         get() = sp.getString("hiddenLibraries", "").orEmpty()

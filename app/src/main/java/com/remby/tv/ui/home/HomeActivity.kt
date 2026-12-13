@@ -3,7 +3,10 @@ package com.remby.tv.ui.home
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.Editable
@@ -14,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageView
@@ -52,7 +56,11 @@ import com.remby.tv.ui.common.toast
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.common.Version
 import com.remby.tv.ui.detail.DetailActivity
+import com.remby.tv.ui.detail.SeriesActivity
 import com.remby.tv.ui.login.LoginActivity
+import com.remby.tv.util.formatDuration
+import com.remby.tv.util.resumePositionMs
+import com.remby.tv.util.ticksToMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -639,7 +647,10 @@ class HomeActivity : Activity() {
     }
 
     private fun setupHome() {
-        continueAdapter = ContinueAdapter { openItem(it) }
+        continueAdapter = ContinueAdapter(
+            onClick = { openItem(it) },
+            onLongClick = { showResumeMenu(it) },
+        )
         posterAdapter = PosterAdapter { openItem(it) }
 
         rvContinue.layoutManager =
@@ -1682,6 +1693,85 @@ class HomeActivity : Activity() {
     private fun isContainer(item: BaseItem): Boolean = when (item.type.lowercase()) {
         "boxset", "folder", "collectionfolder" -> true
         else -> false
+    }
+
+    private fun showResumeMenu(item: BaseItem) {
+        val view = layoutInflater.inflate(R.layout.dialog_resume_action, null)
+        view.findViewById<TextView>(R.id.tvMenuTitle).text = item.displayName
+        view.findViewById<TextView>(R.id.tvMenuMeta).text = resumeMeta(item)
+
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.65f)
+            setLayout(dp(520), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        val remove = view.findViewById<TextView>(R.id.btnRemoveResume)
+        val detail = view.findViewById<TextView>(R.id.btnResumeDetail)
+        remove.tvFocusScale(1.03f)
+        detail.tvFocusScale(1.03f)
+        remove.setOnClickListener {
+            dialog.dismiss()
+            removeResume(item)
+        }
+        detail.setOnClickListener {
+            dialog.dismiss()
+            openResumeDetail(item)
+        }
+
+        dialog.show()
+        remove.requestFocus()
+    }
+
+    private fun resumeMeta(item: BaseItem): String {
+        val pos = resumePositionMs(
+            serverTicks = item.userData?.playbackPositionTicks ?: 0L,
+            localTicks = App.repo.localPosition(item.id),
+            totalTicks = item.runTimeTicks ?: 0L,
+        )
+        val total = item.runTimeTicks?.ticksToMs() ?: 0L
+        return when {
+            pos <= 0L -> item.seriesName.orEmpty()
+            total > 0L -> getString(R.string.detail_watched_progress, formatDuration(pos), formatDuration(total))
+            else -> getString(R.string.detail_watched, formatDuration(pos))
+        }
+    }
+
+    private fun removeResume(item: BaseItem) {
+        val index = continueAdapter.indexOfId(item.id)
+        val home = App.repo.hideResume(item.id) ?: return
+        val next = home.resume.getOrNull(
+            if (index < 0) 0 else index.coerceAtMost(home.resume.lastIndex),
+        )
+        navFocus = when {
+            next != null -> FocusTarget(Slot.CONTINUE, next.id)
+            home.recent.isNotEmpty() -> FocusTarget(Slot.RECENT, home.recent.first().id)
+            else -> null
+        }
+        renderHome(home, keepFocus = false)
+        applyFocus(force = true)
+        toast(getString(R.string.home_resume_removed))
+    }
+
+    private fun openResumeDetail(item: BaseItem) {
+        val seriesId = item.seriesId
+        if (seriesId.isNullOrEmpty()) {
+            App.session.lastItemId = item.id
+            startActivity(DetailActivity.intentFor(this, item))
+            return
+        }
+        startActivity(
+            SeriesActivity.intentFor(
+                context = this,
+                seriesId = seriesId,
+                name = item.seriesName,
+                tag = item.seriesPrimaryImageTag,
+                episodeId = item.id,
+            ),
+        )
     }
 
     private fun pushDrill(drill: Drill) {

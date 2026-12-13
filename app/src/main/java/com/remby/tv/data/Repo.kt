@@ -126,6 +126,7 @@ class Repo(private val session: Session) {
             resume = resume
                 .filter { it.userData?.played != true }
                 .filter { showAll || SourcePicker.likelyPlayable(it) }
+                .filterNot { session.isResumeHidden(it.id) }
                 .take(RESUME_MAX),
             recent = recent
                 .filter { it.isBrowsableType }
@@ -138,8 +139,17 @@ class Repo(private val session: Session) {
         return data
     }
 
+    fun hideResume(itemId: String): HomeData? {
+        if (itemId.isEmpty()) return homeCache
+        session.hideResume(itemId)
+        val c = homeCache ?: return null
+        homeCache = c.copy(resume = c.resume.filterNot { it.id == itemId })
+        return homeCache
+    }
+
     fun applyLocalProgress(itemId: String, positionTicks: Long) {
         if (positionTicks <= 0L) return
+        if (session.isResumeHidden(itemId)) session.unhideResume(itemId)
         patchEpisodeCache(itemId, positionTicks)
         val c = homeCache ?: return
         val idx = c.resume.indexOfFirst { it.id == itemId }

@@ -23,6 +23,7 @@ import com.remby.tv.ui.common.tvFocusScale
 
 class ContinueAdapter(
     private val onClick: (BaseItem) -> Unit,
+    private val onLongClick: (BaseItem) -> Unit = {},
 ) : RecyclerView.Adapter<ContinueAdapter.VH>() {
 
     private val data = ArrayList<BaseItem>()
@@ -79,7 +80,7 @@ class ContinueAdapter(
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        holder.bind(data[position], onClick)
+        holder.bind(data[position], onClick, onLongClick)
     }
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
@@ -97,7 +98,7 @@ class ContinueAdapter(
             view.tvFocusScale(1.05f)
         }
 
-        fun bind(item: BaseItem, onClick: (BaseItem) -> Unit) {
+        fun bind(item: BaseItem, onClick: (BaseItem) -> Unit, onLongClick: (BaseItem) -> Unit) {
             val url = App.repo.server.thumbUrl(item, App.posterPreset.thumbWidth())
             if (url != null) {
                 ivThumb.load(url) { crossfade(false) }
@@ -125,6 +126,10 @@ class ContinueAdapter(
             }
 
             itemView.setOnClickListener { onClick(item) }
+            itemView.setOnLongClickListener {
+                onLongClick(item)
+                true
+            }
         }
     }
 }
