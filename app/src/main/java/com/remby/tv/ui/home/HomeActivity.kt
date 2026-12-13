@@ -95,6 +95,8 @@ class HomeActivity : Activity() {
         private const val DEFER_FALLBACK_MS = 48L
 
         private const val TAB_SETTLE_TRIES = 2
+
+        private const val FOCUS_RECOVER_MS = 200L
     }
 
     private val gridSpan: Int by lazy { displayProfile().gridSpan }
@@ -288,6 +290,8 @@ class HomeActivity : Activity() {
     private var restoreTarget: FocusTarget? = null
     private var restoreArmed = false
     private var restoredOpenedId: String? = null
+    private var focusRecoverAt = 0L
+    private var gridScrollDown = true
 
     private var pendingTabKey: String? = null
 
@@ -317,6 +321,7 @@ class HomeActivity : Activity() {
         setupSearch()
         setupTabs()
         setupToolbarDim()
+        setupFocusGuard()
 
         buildTabs(App.repo.cachedLibraries().orEmpty())
         if (drillStack.isEmpty() && navFocus == null) focusTab(currentTabIndex)
@@ -418,6 +423,10 @@ class HomeActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         restoreTarget = null
+        if (focusLost()) {
+            val restored = recoverLostGridFocus(allowNoFocus = true)
+            if (restored && isNavKey(keyCode)) return true
+        }
         if (topMenuShowing()) {
             when (keyCode) {
                 KeyEvent.KEYCODE_BACK -> {
@@ -528,6 +537,79 @@ class HomeActivity : Activity() {
         return true
     }
 
+    private fun isNavKey(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP,
+        KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT,
+        KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER,
+        -> true
+
+        else -> false
+    }
+
+    private fun setupFocusGuard() {
+        window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+            recoverLostGridFocus(allowNoFocus = false)
+        }
+    }
+
+    private fun contentGrid(): RecyclerView? = when {
+        rvGrid.visibility == View.VISIBLE -> rvGrid
+        pageSearch.visibility == View.VISIBLE && rvSearch.visibility == View.VISIBLE -> rvSearch
+        else -> null
+    }
+
+    private fun isOutsideTarget(v: View): Boolean =
+        isInside(v, rvTabs) || isInside(v, topBar) || isInside(v, menuPanel) || isInside(v, etSearch)
+
+    private fun focusLost(): Boolean {
+        val focused = currentFocus ?: return true
+        return focused === contentGrid()
+    }
+
+    private fun recoverLostGridFocus(allowNoFocus: Boolean): Boolean {
+        if (!hasWindowFocus() || topMenuShowing()) return false
+        val rv = contentGrid() ?: return false
+        val inner = rv.findFocus()
+        if (inner != null && inner !== rv) return false
+
+        val focused = window.decorView.findFocus()
+        if (focused == null) {
+            if (!allowNoFocus) return false
+        } else if (isOutsideTarget(focused)) {
+            return false
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - focusRecoverAt < FOCUS_RECOVER_MS) return false
+        val slot = if (rv === rvSearch) Slot.SEARCH else Slot.GRID
+        val index = recoveryIndex(rv, slot)
+        if (index < 0) return false
+        val id = itemIdAt(slot, index) ?: return false
+
+        focusRecoverAt = now
+        navFocus = FocusTarget(slot, id)
+        applyFocus(force = true)
+        return true
+    }
+
+    private fun recoveryIndex(rv: RecyclerView, slot: Slot): Int {
+        val last = navFocus?.takeIf { it.slot == slot }?.itemId
+        val saved = if (last != null) adapterIndexOf(slot, last) else -1
+        if (saved >= 0 && fullyVisible(rv, saved)) return saved
+        val anchor = if (gridScrollDown) lastFullyVisible(rv) else firstFullyVisible(rv)
+        if (anchor < 0) return firstFullyVisible(rv)
+        if (saved < 0) return anchor
+        val span = (rv.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+        if (span <= 1) return anchor
+        val sameColumn = anchor - anchor % span + saved % span
+        val count = rv.adapter?.itemCount ?: 0
+        return if (sameColumn < count && fullyVisible(rv, sameColumn)) sameColumn else anchor
+    }
+
     private fun bindViews() {
         topBar = findViewById(R.id.topBar)
         content = findViewById(R.id.content)
@@ -599,7 +681,16 @@ class HomeActivity : Activity() {
         setupAutoHideBar(rvGrid)
         rvGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0) rememberGridScroll()
+                if (dy != 0) {
+                    gridScrollDown = dy > 0
+                    rememberGridScroll()
+                }
+            }
+
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    recoverLostGridFocus(allowNoFocus = false)
+                }
             }
         })
     }
@@ -619,7 +710,16 @@ class HomeActivity : Activity() {
         setupAutoHideBar(rvSearch)
         rvSearch.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy != 0) rememberSearchScroll()
+                if (dy != 0) {
+                    gridScrollDown = dy > 0
+                    rememberSearchScroll()
+                }
+            }
+
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    recoverLostGridFocus(allowNoFocus = false)
+                }
             }
         })
 
@@ -1041,6 +1141,15 @@ class HomeActivity : Activity() {
         return -1
     }
 
+    private fun lastFullyVisible(rv: RecyclerView): Int {
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return -1
+        val first = lm.findFirstVisibleItemPosition()
+        if (first == RecyclerView.NO_POSITION) return -1
+        val last = lm.findLastVisibleItemPosition()
+        for (i in last downTo first) if (fullyVisible(rv, i)) return i
+        return -1
+    }
+
     private fun afterLayoutOnce(v: View, action: () -> Unit) {
         var done = false
         val run = Runnable {
@@ -1448,7 +1557,7 @@ class HomeActivity : Activity() {
                 if (gridKey != spec.key || PageStore.get(spec.key) !== st) return@loadPages
                 if (wasReset) gridAdapter.submit(st.items) else gridAdapter.append(added)
                 showGridStatus(st)
-                applyFocus()
+                if (wasReset) applyFocus()
             },
             onError = { e ->
                 if (gridKey == spec.key) {
