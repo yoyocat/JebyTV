@@ -46,7 +46,7 @@ class AssrtProvider(private val token: String) : SubtitleProvider {
             fetch(fileUrl)
         }
 
-    private fun parseSearch(text: String): List<SubtitleCandidate> {
+    internal fun parseSearch(text: String): List<SubtitleCandidate> {
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return emptyList()
         if (!ok(root)) return emptyList()
         val sub = root["sub"] as? JsonObject ?: return emptyList()
@@ -54,31 +54,49 @@ class AssrtProvider(private val token: String) : SubtitleProvider {
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val id = (o["id"] as? JsonPrimitive)?.intOrNull?.toString() ?: return@mapNotNull null
-            val release = o.str("videoname").orEmpty().ifBlank { o.str("native_name").orEmpty() }
+            val native = o.str("native_name").orEmpty()
+            val videoname = o.str("videoname").orEmpty()
             SubtitleCandidate(
                 provider = id,
-                title = o.str("native_name").orEmpty(),
-                releaseName = release,
+                title = native,
+                releaseName = videoname.ifBlank { native },
                 language = "zh",
                 url = PREFIX + id,
+                releaseComparable = comparable(videoname),
             )
         }
     }
 
-    private fun firstFileUrl(text: String): String? {
+    private fun comparable(videoname: String): Boolean {
+        if (videoname.isBlank()) return false
+        if (SCENE_HINT.containsMatchIn(videoname)) return true
+        return LATIN_WORD.containsMatchIn(videoname) && YEAR.containsMatchIn(videoname)
+    }
+
+    internal fun firstFileUrl(text: String): String? {
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
         if (!ok(root)) return null
         val sub = root["sub"] as? JsonObject ?: return null
         val arr = sub["subs"] as? JsonArray ?: return null
+        val urls = ArrayList<String>(4)
         for (el in arr) {
             val files = (el as? JsonObject)?.get("filelist") as? JsonArray ?: continue
             for (f in files) {
-                val url = (f as? JsonObject)?.str("url")?.takeIf { it.isNotBlank() }
-                if (url != null) return url
+                val url = (f as? JsonObject)?.str("url")?.takeIf { it.isNotBlank() } ?: continue
+                urls.add(url)
             }
+        }
+        urls.firstOrNull { isSubtitleUrl(it) }?.let { return it }
+        urls.firstOrNull()?.let { return it }
+        for (el in arr) {
+            val url = (el as? JsonObject)?.str("url")?.takeIf { it.isNotBlank() }
+            if (url != null) return url
         }
         return null
     }
+
+    private fun isSubtitleUrl(url: String): Boolean =
+        url.substringBefore('?').substringAfterLast('.', "").lowercase() in SUB_EXT
 
     private fun fetch(url: String): ByteArray? {
         val full = if (url.startsWith("http")) url else "$BASE$url"
@@ -126,5 +144,11 @@ class AssrtProvider(private val token: String) : SubtitleProvider {
         private const val MAX_BYTES = 4 * 1024 * 1024
         private const val MAX_TEXT = 512 * 1024
         private const val PAGE_SIZE = 10
+        private val SUB_EXT = setOf("srt", "ass", "ssa", "vtt")
+        private val SCENE_HINT = Regex(
+            "(?i)2160p|1080p|720p|576p|480p|blu-?ray|bdrip|brrip|web-?dl|webrip|hdtv|dvdrip|remux",
+        )
+        private val LATIN_WORD = Regex("[A-Za-z]{3,}")
+        private val YEAR = Regex("(?<![0-9])(?:19|20)\\d{2}(?![0-9])")
     }
 }

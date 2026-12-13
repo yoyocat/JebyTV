@@ -104,7 +104,7 @@ object SubtitleFetcher {
             return null
         }
 
-        val ranked = SubtitleRanker.rank(query.localFileName, found)
+        val ranked = SubtitleRanker.rank(query.localFileName, item.name, found)
         val best = ranked.first()
         if (best.score < MIN_SCORE && ranked.size > 1) {
             cache.markMiss(item.id, lang)
@@ -112,7 +112,8 @@ object SubtitleFetcher {
             return null
         }
 
-        for (candidate in ranked.take(MAX_TRIES)) {
+        val ordered = ranked.sortedBy { if (it.releaseComparable) 0 else 1 }
+        for (candidate in ordered.take(MAX_TRIES)) {
             val provider = providers.firstOrNull { it.id == candidate.provider } ?: continue
             val raw = runCatching { provider.download(candidate) }.getOrNull() ?: continue
             val payload = SubtitleText.unwrap(raw, SubtitleRanker.extOf(candidate)) ?: continue
