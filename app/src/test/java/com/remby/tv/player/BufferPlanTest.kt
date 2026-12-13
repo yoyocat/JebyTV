@@ -60,10 +60,18 @@ class BufferPlanTest {
     }
 
     @Test
-    fun `高码率回看压到三秒下限`() {
-        val p = plan(76_700_000)
-        assertEquals(3_000, p.backMs)
-        assertTrue("前向 ${p.maxMs}ms 太浅", p.maxMs in 14_000..17_000)
+    fun `回看不足十秒就整个让给前向`() {
+        assertEquals(0, plan(20_000_000).backMs)
+        assertTrue("16Mbps 下回看应保留", plan(16_000_000).backMs >= 10_000)
+    }
+
+    @Test
+    fun `高码率放弃回看后前向更深`() {
+        val bitrate = 76_700_000L
+        val p = plan(bitrate)
+        assertEquals(0, p.backMs)
+        assertTrue("前向 ${p.maxMs}ms 太浅", p.maxMs >= 17_000)
+        assertTrue(bytes(bitrate, p.maxMs) <= budget)
     }
 
     @Test
@@ -78,7 +86,7 @@ class BufferPlanTest {
         val p = plan(200_000_000)
         assertEquals(10_000, p.maxMs)
         assertEquals(10_000, p.minMs)
-        assertEquals(3_000, p.backMs)
+        assertEquals(0, p.backMs)
     }
 
     @Test

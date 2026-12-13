@@ -14,7 +14,7 @@ object BufferPlan {
     private const val GROW_MIN_CEILING_MS = 45_000
     private const val FLOOR_MS = 10_000
     private const val FORWARD_MAX_MS = 180_000
-    private const val BACK_MIN_MS = 3_000
+    private const val BACK_DROP_BELOW_MS = 10_000
     private const val BACK_MAX_MS = 180_000
     private const val BACK_BUDGET_SHARE = 8
 
@@ -36,8 +36,8 @@ object BufferPlan {
         val bytesPerSecond = bitrateBps / 8.0
         fun msOf(bytes: Double): Int = (bytes / bytesPerSecond * 1000.0).toInt()
 
-        val backMs = msOf(budgetBytes.toDouble() / BACK_BUDGET_SHARE)
-            .coerceIn(BACK_MIN_MS, BACK_MAX_MS)
+        val shareMs = msOf(budgetBytes.toDouble() / BACK_BUDGET_SHARE)
+        val backMs = if (shareMs < BACK_DROP_BELOW_MS) 0 else minOf(shareMs, BACK_MAX_MS)
         val backBytes = backMs * bytesPerSecond / 1000.0
         val forwardBudget = (budgetBytes - backBytes).coerceAtLeast(budgetBytes / 2.0)
         val forwardMs = msOf(forwardBudget).coerceIn(FLOOR_MS, FORWARD_MAX_MS)
