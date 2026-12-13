@@ -21,7 +21,6 @@ data class SubtitleCandidate(
     val language: String,
     val url: String,
     val hearingImpaired: Boolean = false,
-    val fps: Double? = null,
     val releaseComparable: Boolean = true,
     val score: Double = 0.0,
 )

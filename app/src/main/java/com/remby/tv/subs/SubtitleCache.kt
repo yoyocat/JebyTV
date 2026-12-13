@@ -11,27 +11,24 @@ class SubtitleCache(private val dir: File) {
         private val SAFE = Regex("[^A-Za-z0-9_-]")
     }
 
-    data class Entry(val file: File, val ext: String, val meta: String?)
+    data class Entry(val file: File, val ext: String)
 
     fun hit(itemId: String, lang: String): Entry? {
         val base = key(itemId, lang)
         for (ext in EXTS) {
             val f = File(dir, "$base.$ext")
-            if (f.isFile && f.length() > 0L) {
-                return Entry(f, ext, File(dir, "$base.json").takeIf { it.isFile }?.readText())
-            }
+            if (f.isFile && f.length() > 0L) return Entry(f, ext)
         }
         return null
     }
 
     @Synchronized
-    fun save(itemId: String, lang: String, ext: String, bytes: ByteArray, meta: String) {
+    fun save(itemId: String, lang: String, ext: String, bytes: ByteArray) {
         if (bytes.isEmpty()) return
         dir.mkdirs()
         val base = key(itemId, lang)
         EXTS.forEach { File(dir, "$base.$it").delete() }
         File(dir, "$base.$ext").writeBytes(bytes)
-        File(dir, "$base.json").writeText(meta)
         File(dir, "$base.miss").delete()
         trim()
     }

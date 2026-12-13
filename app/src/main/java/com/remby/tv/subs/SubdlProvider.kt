@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -90,7 +89,6 @@ class SubdlProvider(private val apiKey: String) : SubtitleProvider {
                 language = lang,
                 url = url,
                 hearingImpaired = o.flag("hi"),
-                fps = o["fps"]?.let { (it as? JsonPrimitive)?.doubleOrNull },
             )
         }
     }

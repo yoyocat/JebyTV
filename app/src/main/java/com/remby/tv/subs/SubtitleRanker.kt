@@ -63,7 +63,7 @@ object SubtitleRanker {
         return s.coerceIn(0.0, 1.0)
     }
 
-    fun titleScore(title: String?, candidate: SubtitleCandidate): Double {
+    private fun titleScore(title: String?, candidate: SubtitleCandidate): Double {
         val want = title?.takeIf { it.isNotBlank() } ?: return NEUTRAL
         val have = candidate.title + " " + candidate.releaseName
         var s = 0.0

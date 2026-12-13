@@ -117,7 +117,7 @@ object SubtitleFetcher {
             val provider = providers.firstOrNull { it.id == candidate.provider } ?: continue
             val raw = runCatching { provider.download(candidate) }.getOrNull() ?: continue
             val payload = SubtitleText.unwrap(raw, SubtitleRanker.extOf(candidate)) ?: continue
-            cache.save(item.id, lang, payload.ext, payload.bytes, meta(candidate, payload))
+            cache.save(item.id, lang, payload.ext, payload.bytes)
             Log.i(TAG, "subs: hit score=${fmt(candidate.score)} ${candidate.releaseName}")
             return cache.hit(item.id, lang)?.file
         }
@@ -161,12 +161,6 @@ object SubtitleFetcher {
         seriesImdb[sid] = imdb
         return imdb.ifEmpty { null }
     }
-
-    private fun meta(c: SubtitleCandidate, p: SubtitleText.Payload): String =
-        """{"provider":"${esc(c.provider)}","release":"${esc(c.releaseName)}",""" +
-            """"score":${fmt(c.score)},"ext":"${p.ext}","at":${System.currentTimeMillis()}}"""
-
-    private fun esc(v: String): String = v.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun fmt(v: Double): String = "%.2f".format(v)
 

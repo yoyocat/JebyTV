@@ -37,7 +37,6 @@ class SubdlProviderTest {
         assertTrue(list[0].url.startsWith("/subtitle/"))
         assertEquals(false, list[0].hearingImpaired)
         assertEquals(true, list[1].hearingImpaired)
-        assertEquals(23.976, list[1].fps)
     }
 
     @Test

@@ -27,7 +27,7 @@ class SubtitleTextTest {
         val p = SubtitleText.unwrap(srt.toByteArray(Charsets.UTF_8), "srt")
         assertNotNull(p)
         assertEquals("srt", p.ext)
-        assertTrue(p.text.contains("你好"))
+        assertTrue(String(p.bytes, Charsets.UTF_8).contains("你好"))
     }
 
     @Test
@@ -35,8 +35,7 @@ class SubtitleTextTest {
         val raw = srt.toByteArray(Charset.forName("GB18030"))
         val p = SubtitleText.unwrap(raw, "srt")
         assertNotNull(p)
-        assertTrue(p.text.contains("你好，世界"))
-        assertEquals(p.text, String(p.bytes, Charsets.UTF_8))
+        assertTrue(String(p.bytes, Charsets.UTF_8).contains("你好，世界"))
     }
 
     @Test
@@ -44,7 +43,7 @@ class SubtitleTextTest {
         val p = SubtitleText.unwrap(zip("Inception.2010.1080p.srt", srt.toByteArray()), null)
         assertNotNull(p)
         assertEquals("srt", p.ext)
-        assertTrue(p.text.contains("第二句"))
+        assertTrue(String(p.bytes, Charsets.UTF_8).contains("第二句"))
     }
 
     @Test

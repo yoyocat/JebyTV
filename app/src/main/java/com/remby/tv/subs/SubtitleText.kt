@@ -14,7 +14,7 @@ object SubtitleText {
     private const val MAX_ENTRIES = 64
     private val EXTS = setOf("srt", "ass", "ssa", "vtt")
 
-    data class Payload(val ext: String, val bytes: ByteArray, val text: String)
+    data class Payload(val ext: String, val bytes: ByteArray)
 
     fun unwrap(raw: ByteArray, hintExt: String?): Payload? {
         if (raw.isEmpty() || raw.size > MAX_ENTRY_BYTES) return null
@@ -47,7 +47,7 @@ object SubtitleText {
         val text = decode(bytes)?.trimStart('\uFEFF')?.trim() ?: return null
         if (text.isEmpty()) return null
         if (!SourcePicker.looksLikeSubtitle(kind, text.take(64 * 1024))) return null
-        return Payload(ext, text.toByteArray(Charsets.UTF_8), text)
+        return Payload(ext, text.toByteArray(Charsets.UTF_8))
     }
 
     private fun strict(bytes: ByteArray, cs: Charset): String? = runCatching {
