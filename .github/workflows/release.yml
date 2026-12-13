@@ -116,9 +116,26 @@ jobs:
           cd release-assets
           sha256sum *.apk > SHA256SUMS.txt
           printf '%s\n' \
+            '' \
+            '---' \
             '小米电视 4A 等 32 位设备请装带 armeabi-v7a 的 APK。' \
             "APK 用仓库里的 release keystore 签名，证书 SHA-256：$cert" \
-            "Commit: $(git rev-parse --short HEAD)" > notes.txt
+            "Commit: $(git rev-parse --short HEAD)" > footer.txt
+
+      - name: Prepare release notes
+        env:
+          TAG: ${{ steps.release_tag.outputs.name }}
+        run: |
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            cp "docs/release-notes/$TAG.md" release-assets/notes-body.md
+          else
+            python3 scripts/release-notes.py \
+              --tag "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --output release-assets/notes-body.md \
+              --ci
+          fi
+          cat release-assets/notes-body.md release-assets/footer.txt > release-assets/notes.md
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
@@ -134,12 +151,12 @@ jobs:
           TAG: ${{ steps.release_tag.outputs.name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "JebyTV $TAG" --notes-file release-assets/notes.md
             gh release upload "$TAG" release-assets/JebyTV-*.apk release-assets/SHA256SUMS.txt --clobber
           else
             gh release create "$TAG" \
               release-assets/JebyTV-*.apk \
               release-assets/SHA256SUMS.txt \
               --title "JebyTV $TAG" \
-              --notes "$(cat release-assets/notes.txt)" \
-              --generate-notes
+              --notes-file release-assets/notes.md
           fi

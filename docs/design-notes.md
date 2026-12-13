@@ -962,6 +962,9 @@ Emby / Jellyfin 把同名的 `xxx.srt` 列进 `MediaStreams` 并标 `IsExternal`
 - 发布资源名带 `JebyTV` 前缀和标签，别再叫 `app-*-debug.apk`，老人看 Release 页面时认不出哪个是电视要装的。
 - Gradle 停在 8.14.8，不上 9.x：8.14 是 8 系最后一个仍在收补丁的版本，够消掉 EOL 提示。构建结束时 Gradle 自己会报 `incompatible with Gradle 9.0`，用的是 AGP 8.11.1 / Kotlin 2.2.10 插件里的旧 API；而 AGP 9.5 要求 Gradle ≥ 9.6，所以上 9 必须连 AGP 一起跳大版本，再重新验证全部编译产物。和发布链路无关，不做。
 - 用 `gh` CLI 发 Release，权限只给 `contents: write`；同一个标签重跑时 `gh release upload --clobber` 覆盖旧资源。
+- Release 说明不再用 `--generate-notes`，也不从提交标题反推：提交标题是实现日志，直接列出来会把"给本期新功能打补丁"的 fix 写成对上一版的修复。面向用户的改动在 commit body 里写 `Release-Note: 中文 | English`，CI 只汇总带这个 trailer 的提交；没有标记的实现细节不会进 Release。
+- `scripts/release-notes.py` 本地模式会补上未标记 `feat:` 的 `待补中文：` 占位，方便手动补；CI 模式只读 trailer，不会把占位发出去。`docs/release-notes/<tag>.md` 仍可作为人工覆盖，优先级最高。发布链路不需要 API key 或网络翻译。
+- 脚本用 `git describe --tags --abbrev=0 <tag)^` 找上一个 tag，按 Conventional Commits 类型分组，对比链接写成 `compare/<prev>...<tag>`；手动触发时 tag 不存在，就用短 SHA 作为链接终点。同一个标签重跑时用 `gh release edit --notes-file` 重写说明。
 
 ---
 
