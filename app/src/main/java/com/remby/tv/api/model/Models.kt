@@ -35,7 +35,12 @@ data class BaseItem(
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Double? = null,
     @SerialName("CollectionType") val collectionType: String? = null,
     @SerialName("Chapters") val chapters: List<ChapterInfo>? = null,
+    @SerialName("ProviderIds") val providerIds: Map<String, String>? = null,
+    @SerialName("OriginalLanguage") val originalLanguage: String? = null,
 ) {
+    fun providerId(name: String): String? =
+        providerIds?.entries?.firstOrNull { it.key.equals(name, true) }?.value?.takeIf { it.isNotBlank() }
+
     val isEpisode: Boolean get() = type.equals("Episode", true)
     val isPlayableType: Boolean
         get() = when (type.lowercase()) {

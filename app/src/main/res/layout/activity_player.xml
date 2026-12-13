@@ -11,6 +11,16 @@
         android:layout_height="match_parent"
         app:use_controller="false" />
 
+    <androidx.media3.ui.SubtitleView
+        android:id="@+id/syncSubtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="64dp"
+        android:paddingLeft="48dp"
+        android:paddingRight="48dp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/loadingPanel"
         android:layout_width="wrap_content"

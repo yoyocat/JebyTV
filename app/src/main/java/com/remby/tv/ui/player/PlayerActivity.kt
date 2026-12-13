@@ -26,9 +26,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.remby.tv.App
@@ -58,6 +60,16 @@ import com.remby.tv.player.engine.Media3Engine
 import com.remby.tv.player.engine.PlaybackEngine
 import com.remby.tv.settings.SkipOutro
 import com.remby.tv.settings.SubtitleStyle
+import com.remby.tv.subs.SubtitleFetcher
+import com.remby.tv.subs.SubtitleText
+import com.remby.tv.sync.CueRenderer
+import com.remby.tv.sync.OffsetEstimator
+import com.remby.tv.sync.SpeechEnvelope
+import com.remby.tv.sync.SubtitleCues
+import com.remby.tv.sync.SyncCurve
+import com.remby.tv.sync.SyncGate
+import com.remby.tv.sync.SyncProbe
+import com.remby.tv.sync.TimedCue
 import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.doOnceAfterLayout
 import com.remby.tv.ui.common.hide
@@ -153,6 +165,11 @@ class PlayerActivity : Activity() {
         private const val SEEK_SETTLE_MS = 1_500L
 
         private const val SUBTITLE_ID_PREFIX = "sub:"
+        private const val NET_SUBTITLE_ID = "sub:net"
+        private const val SYNC_TICK_MS = 100L
+        private const val SYNC_WINDOW_MS = 60_000L
+        private const val FIRST_PROBE_MS = 30_000L
+        private const val PROBE_RETRY_MS = 5_000L
         private const val SUBTITLE_FETCH_TIMEOUT_MS = 4_000L
         private const val MAX_SUBTITLE_BYTES = 2L * 1024 * 1024
         private const val SUBTITLE_SNIFF_BYTES = 16 * 1024
@@ -188,6 +205,7 @@ class PlayerActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
 
     private lateinit var playerView: PlayerView
+    private lateinit var syncSubtitleView: SubtitleView
     private lateinit var header: View
     private lateinit var tvHeaderTitle: TextView
     private lateinit var tvHeaderSub: TextView
@@ -219,6 +237,17 @@ class PlayerActivity : Activity() {
 
     private var engine: PlaybackEngine? = null
     private val player: Player? get() = engine?.player
+
+    private var syncEnvelope: SpeechEnvelope? = null
+    private var syncProbe: SyncProbe? = null
+    private var syncCues: List<TimedCue> = emptyList()
+    private var syncRenderer: CueRenderer? = null
+    private var syncActive = false
+    private var syncMeasuring = false
+    private var nextProbeAt = 0L
+    private var probeInFlight = false
+    private val syncCurve = SyncCurve()
+    private val syncGate = SyncGate()
 
     private var itemId: String = ""
     private var title: String = ""
@@ -290,6 +319,7 @@ class PlayerActivity : Activity() {
         setContentView(R.layout.activity_player)
 
         playerView = findViewById(R.id.playerView)
+        syncSubtitleView = findViewById(R.id.syncSubtitle)
         header = findViewById(R.id.header)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
         tvHeaderSub = findViewById(R.id.tvHeaderSub)
@@ -539,26 +569,26 @@ class PlayerActivity : Activity() {
         showLoading(if (softLevel > 0) getString(R.string.player_switching_decoder) else getString(R.string.player_opening))
         Log.i(TAG, "startSource idx=$sourceIndex soft=$softLevel ${url.substringBefore('?')}")
 
-        val newEngine = buildEngine(src)
+        val choice = chooseSubtitle(src)
+        val newEngine = buildEngine(src, choice is SubtitleChoice.Local && App.session.subtitleSync)
         engine = newEngine
         playerView.player = newEngine.player
         trackInfoApplied = false
 
         applyInitialTrackPrefs(newEngine.player)
         val mediaItem = buildMediaItem(src, url)
-        val sidecar = pendingSubtitle(src)
-        if (sidecar == null) {
-            newEngine.prepare(mediaItem, resumeMs.coerceAtLeast(0L))
-        } else {
-            scope.launch {
-                val config = fetchSubtitle(src, sidecar)
+        when (choice) {
+            SubtitleChoice.None -> newEngine.prepare(mediaItem, resumeMs.coerceAtLeast(0L))
+            is SubtitleChoice.Server -> scope.launch {
+                val config = fetchSubtitle(src, choice.stream)
                 if (destroyed || engine !== newEngine) return@launch
-                val ready = if (config != null) {
-                    mediaItem.buildUpon().setSubtitleConfigurations(listOf(config)).build()
-                } else {
-                    mediaItem
-                }
+                newEngine.prepare(attach(mediaItem, config), resumeMs.coerceAtLeast(0L))
+            }
+            is SubtitleChoice.Local -> {
+                val sync = App.session.subtitleSync
+                val ready = if (sync) mediaItem else attach(mediaItem, localSubtitleConfig(choice))
                 newEngine.prepare(ready, resumeMs.coerceAtLeast(0L))
+                if (sync) startSync(choice)
             }
         }
 
@@ -566,22 +596,156 @@ class PlayerActivity : Activity() {
         startWatchdog()
     }
 
-    private fun pendingSubtitle(src: MediaSource): MediaStream? {
+    private fun chooseSubtitle(src: MediaSource): SubtitleChoice {
+        if (wantSub == SUB_OFF) return SubtitleChoice.None
         val subs = SourcePicker.subtitleStreams(src)
-        if (subs.isEmpty()) return null
-        val want = when {
-            wantSub == SUB_OFF -> return null
-            wantSub >= 0 -> subs.getOrNull(wantSub)
-            else -> {
-                val mode = App.session.subtitleMode
-                if (mode == 2) return null
-                val audioLang = SourcePicker.preferredAudioStream(src, App.audioLang)?.language
-                if (mode == 0 && !SubtitlePolicy.autoOpens(audioLang, App.subtitleLang)) return null
-                subs.firstOrNull { LangPrefs.matchesStream(it, App.subtitleLang) }
+        if (wantSub >= 0) {
+            return serverChoice(subs.getOrNull(wantSub))
+        }
+        val mode = App.session.subtitleMode
+        if (mode == 2) return SubtitleChoice.None
+        val audioLang = SourcePicker.preferredAudioStream(src, App.audioLang)?.language
+        if (mode == 0 && !SubtitlePolicy.autoOpens(audioLang, App.subtitleLang)) {
+            return SubtitleChoice.None
+        }
+        subs.firstOrNull { LangPrefs.matchesStream(it, App.subtitleLang) }?.let {
+            return serverChoice(it)
+        }
+        val lang = App.subtitleLang
+        if (lang.isEmpty() || lang == LangPrefs.NONE) return SubtitleChoice.None
+        if (!App.session.subtitleOnline) return SubtitleChoice.None
+        val entry = SubtitleFetcher.hit(itemId, lang) ?: return SubtitleChoice.None
+        return SubtitleChoice.Local(entry.file, entry.ext)
+    }
+
+    private fun serverChoice(s: MediaStream?): SubtitleChoice {
+        if (s == null) return SubtitleChoice.None
+        if (!s.isExternal) return SubtitleChoice.None
+        if (SourcePicker.subtitleKind(s) == null) return SubtitleChoice.None
+        return SubtitleChoice.Server(s)
+    }
+
+    private fun localSubtitleConfig(c: SubtitleChoice.Local): SubtitleConfiguration? {
+        val kind = SubtitleText.kindOf(c.ext) ?: return null
+        if (!c.file.isFile || c.file.length() == 0L) return null
+        return SubtitleConfiguration.Builder(Uri.fromFile(c.file))
+            .setMimeType(kind.mime)
+            .setLanguage(App.subtitleLang)
+            .setLabel(getString(R.string.subtitle_source_net))
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .setId(NET_SUBTITLE_ID)
+            .build()
+    }
+
+    private fun attach(item: MediaItem, config: SubtitleConfiguration?): MediaItem =
+        if (config == null) item else item.buildUpon().setSubtitleConfigurations(listOf(config)).build()
+
+    private sealed interface SubtitleChoice {
+        object None : SubtitleChoice
+        data class Server(val stream: MediaStream) : SubtitleChoice
+        data class Local(val file: File, val ext: String) : SubtitleChoice
+    }
+
+    private fun startSync(c: SubtitleChoice.Local) {
+        scope.launch {
+            val cues = withContext(Dispatchers.IO) {
+                runCatching { SubtitleCues.parse(c.file.readText(), c.ext) }.getOrDefault(emptyList())
             }
-        } ?: return null
-        if (!want.isExternal) return null
-        return want.takeIf { SourcePicker.subtitleKind(it) != null }
+            if (destroyed || cues.isEmpty()) return@launch
+            syncCues = cues
+            syncRenderer = CueRenderer(cues)
+            syncCurve.reset()
+            syncGate.reset()
+            syncActive = true
+            syncMeasuring = true
+            probeInFlight = false
+            nextProbeAt = SystemClock.uptimeMillis() + FIRST_PROBE_MS
+            applySyncStyle()
+            syncSubtitleView.visibility = View.VISIBLE
+            playerView.subtitleView?.visibility = View.GONE
+            ui.removeCallbacks(syncTicker)
+            ui.post(syncTicker)
+            Log.i(TAG, "sync: cues=${cues.size}")
+        }
+    }
+
+    private fun stopSync() {
+        syncActive = false
+        syncMeasuring = false
+        syncRenderer = null
+        syncCues = emptyList()
+        ui.removeCallbacks(syncTicker)
+        runCatching {
+            syncSubtitleView.visibility = View.GONE
+            syncSubtitleView.setCues(emptyList())
+            playerView.subtitleView?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun applySyncStyle() {
+        syncSubtitleView.setStyle(SubtitleStyle.caption(App.subtitleFont, App.subtitleColor))
+        syncSubtitleView.setApplyEmbeddedStyles(false)
+        syncSubtitleView.setApplyEmbeddedFontSizes(false)
+        syncSubtitleView.setFractionalTextSize(App.subtitleSize.fraction)
+    }
+
+    private fun renderSync(pos: Long) {
+        val renderer = syncRenderer ?: return
+        val active = renderer.activeAt(pos, syncCurve.offsetAt(pos))
+        val cues = if (active.isEmpty()) {
+            emptyList()
+        } else {
+            active.map { Cue.Builder().setText(it.text).build() }
+        }
+        syncSubtitleView.setCues(cues)
+    }
+
+    private fun maybeMeasure(pos: Long) {
+        if (!syncMeasuring || probeInFlight) return
+        if (SystemClock.uptimeMillis() < nextProbeAt) return
+        val envelope = syncEnvelope ?: return
+        val cues = syncCues
+        if (cues.isEmpty()) return
+        val from = (pos - SYNC_WINDOW_MS).coerceAtLeast(0L)
+        val window = envelope.window(from, pos)
+        if (window == null) {
+            nextProbeAt = SystemClock.uptimeMillis() + PROBE_RETRY_MS
+            return
+        }
+        probeInFlight = true
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching { OffsetEstimator.estimate(window, cues) }.getOrNull()
+            }
+            probeInFlight = false
+            if (destroyed || !syncActive) return@launch
+            nextProbeAt = SystemClock.uptimeMillis() + syncGate.nextProbeMs()
+            if (result != null) {
+                Log.i(TAG, "sync: measure off=${result.offsetMs} score=${"%.2f".format(result.score)}")
+            }
+            when (val action = syncGate.onResult(result)) {
+                is SyncGate.Action.Commit -> {
+                    syncCurve.commit(pos, action.offsetMs)
+                    Log.i(TAG, "sync: commit off=${action.offsetMs}")
+                }
+                SyncGate.Action.Stop -> {
+                    syncMeasuring = false
+                    Log.i(TAG, "sync: stop probes=${syncGate.probes}")
+                }
+                SyncGate.Action.Idle -> Unit
+            }
+        }
+    }
+
+    private val syncTicker = object : Runnable {
+        override fun run() {
+            if (destroyed || !syncActive) return
+            val p = player ?: return
+            val pos = p.currentPosition
+            renderSync(pos)
+            maybeMeasure(pos)
+            ui.postDelayed(this, SYNC_TICK_MS)
+        }
     }
 
     private suspend fun fetchSubtitle(src: MediaSource, stream: MediaStream): SubtitleConfiguration? =
@@ -631,7 +795,11 @@ class PlayerActivity : Activity() {
             }.getOrNull()
         }
 
-    private fun buildEngine(src: MediaSource): PlaybackEngine {
+    private fun buildEngine(src: MediaSource, sync: Boolean = false): PlaybackEngine {
+        val envelope = if (sync) SpeechEnvelope() else null
+        val probe = if (sync) SyncProbe() else null
+        syncEnvelope = envelope
+        syncProbe = probe
         val budget = App.bufferBudgetBytes
         val buffer = BufferPlan.plan(
             src.bitrate,
@@ -651,6 +819,8 @@ class PlayerActivity : Activity() {
             targetBufferBytes = budget,
             token = App.session.token,
             modernAuth = App.repo.server.profile.kind == ServerProfile.Kind.JELLYFIN,
+            syncEnvelope = envelope,
+            syncProbe = probe,
         )
         val newEngine = Media3Engine(this, config)
         newEngine.player.addListener(object : Player.Listener {
@@ -700,6 +870,14 @@ class PlayerActivity : Activity() {
                 hideLoading()
             }
 
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                syncProbe?.positionMs = newPosition.positionMs
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 val hasAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }
                 if (!trackInfoApplied && hasAudio) {
@@ -743,6 +921,7 @@ class PlayerActivity : Activity() {
     private fun releasePlayer() {
         cancelWatchdog()
         stopHold()
+        stopSync()
         ui.removeCallbacks(uiTicker)
         ui.removeCallbacks(seekReporter)
         App.markPlaying(null, null)

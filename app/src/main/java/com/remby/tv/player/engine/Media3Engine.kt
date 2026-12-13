@@ -23,6 +23,8 @@ import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.remby.tv.api.Net
+import com.remby.tv.sync.SpeechEnvelope
+import com.remby.tv.sync.SyncProbe
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
@@ -38,6 +40,8 @@ data class Media3Config(
     val targetBufferBytes: Int,
     val token: String?,
     val modernAuth: Boolean = false,
+    val syncEnvelope: SpeechEnvelope? = null,
+    val syncProbe: SyncProbe? = null,
 )
 
 class Media3Engine(
@@ -96,7 +100,15 @@ class Media3Engine(
                 else -> DecoderMode.AUTO
             }
 
-            val renderers: DefaultRenderersFactory = NextRenderersFactory(context).also { f ->
+            val envelope = config.syncEnvelope
+            val probe = config.syncProbe
+            val renderers: DefaultRenderersFactory = (
+                if (envelope != null && probe != null) {
+                    SyncRenderersFactory(context, envelope, probe)
+                } else {
+                    NextRenderersFactory(context)
+                }
+                ).also { f ->
                 f.setEnableDecoderFallback(true)
                 f.setDecoderManager(DecoderManager(videoMode, audioMode))
             }

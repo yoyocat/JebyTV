@@ -159,6 +159,22 @@ class Session(context: Context) {
         get() = sp.getBoolean("autoPlayNext", false)
         set(v) = sp.edit().putBoolean("autoPlayNext", v).apply()
 
+    var subtitleOnline: Boolean
+        get() = sp.getBoolean("subtitleOnline", false)
+        set(v) = sp.edit().putBoolean("subtitleOnline", v).apply()
+
+    var subdlKey: String
+        get() = sp.getString("subdlKey", "").orEmpty()
+        set(v) = sp.edit().putString("subdlKey", v.trim()).apply()
+
+    var assrtToken: String
+        get() = sp.getString("assrtToken", "").orEmpty()
+        set(v) = sp.edit().putString("assrtToken", v.trim()).apply()
+
+    var subtitleSync: Boolean
+        get() = sp.getBoolean("subtitleSync", false)
+        set(v) = sp.edit().putBoolean("subtitleSync", v).apply()
+
     var skipOutroSec: Int
         get() = sp.getInt("skipOutroSec", 0)
         set(v) = sp.edit().putInt("skipOutroSec", v.coerceAtLeast(0)).apply()

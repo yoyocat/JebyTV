@@ -10,4 +10,14 @@ object SubtitlePolicy {
 
     fun wantsAnyTrack(mode: Int, subtitleLang: String): Boolean =
         mode == 1 && subtitleLang.isNotEmpty() && subtitleLang != LangPrefs.NONE
+
+    fun needsRemote(
+        audioLang: String?,
+        subtitleLang: String,
+        hasMatchingTrack: Boolean,
+    ): Boolean {
+        if (subtitleLang.isEmpty() || subtitleLang == LangPrefs.NONE) return false
+        if (hasMatchingTrack) return false
+        return !LangPrefs.matches(audioLang, subtitleLang)
+    }
 }

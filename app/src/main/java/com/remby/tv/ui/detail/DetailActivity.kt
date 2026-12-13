@@ -31,6 +31,7 @@ import com.remby.tv.api.model.videoStream
 import com.remby.tv.data.CodecLabel
 import com.remby.tv.data.LangPrefs
 import com.remby.tv.data.SourcePicker
+import com.remby.tv.subs.SubtitleFetcher
 import com.remby.tv.data.SubtitlePolicy
 import com.remby.tv.ui.common.EpisodeAdapter
 import com.remby.tv.ui.common.displayProfile
@@ -260,6 +261,7 @@ class DetailActivity : Activity() {
             }
         }
         refreshPickers()
+        if (it.isPlayableType) SubtitleFetcher.prefetch(it, scope)
     }
 
     private fun resetMediaState() {

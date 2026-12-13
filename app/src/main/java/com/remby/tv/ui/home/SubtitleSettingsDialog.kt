@@ -33,6 +33,7 @@ class SubtitleSettingsDialog(
     private lateinit var tvFont: TextView
     private lateinit var tvColor: TextView
     private lateinit var tvLang: TextView
+    private lateinit var tvOnline: TextView
 
     private val cycles = HashMap<View, () -> Unit>()
 
@@ -56,6 +57,8 @@ class SubtitleSettingsDialog(
         tvFont = addRow(R.string.sub_settings_font, cyclesFont())
         tvColor = addRow(R.string.sub_settings_color, cyclesColor())
         tvLang = addRow(R.string.sub_settings_lang, null) { onPickLanguage() }
+        tvOnline = addRow(R.string.sub_settings_online, cyclesOnline())
+        addRow(R.string.sub_settings_sources, null) { SubtitleOnlineDialog(context).show() }
 
         refresh()
 
@@ -68,6 +71,11 @@ class SubtitleSettingsDialog(
         tvFont.text = App.subtitleFont.label
         tvColor.text = App.subtitleColor.label
         tvLang.text = App.subtitleLangLabel
+        tvOnline.text = if (App.session.subtitleOnline) {
+            context.getString(R.string.common_on)
+        } else {
+            context.getString(R.string.common_off)
+        }
 
         preview.apply {
             typeface = App.subtitleFont.typeface ?: Typeface.DEFAULT
@@ -154,6 +162,10 @@ class SubtitleSettingsDialog(
 
     private fun cyclesColor(): () -> Unit = {
         App.session.subtitleColor = nextOf(SubtitleColor.entries, App.subtitleColor).name
+    }
+
+    private fun cyclesOnline(): () -> Unit = {
+        App.session.subtitleOnline = !App.session.subtitleOnline
     }
 
     private fun <T : Enum<T>> nextOf(values: List<T>, current: T): T =

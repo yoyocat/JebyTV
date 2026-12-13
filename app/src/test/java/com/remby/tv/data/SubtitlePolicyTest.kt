@@ -55,4 +55,31 @@ class SubtitlePolicyTest {
     fun `off mode never falls back to an arbitrary track`() {
         assertFalse(SubtitlePolicy.wantsAnyTrack(mode = 2, subtitleLang = "ja"))
     }
+
+    @Test
+    fun `foreign audio without a matching track needs a remote subtitle`() {
+        assertTrue(SubtitlePolicy.needsRemote(audioLang = "eng", subtitleLang = "zh", hasMatchingTrack = false))
+    }
+
+    @Test
+    fun `audio already in the wanted language needs nothing`() {
+        assertFalse(SubtitlePolicy.needsRemote(audioLang = "chi", subtitleLang = "zh", hasMatchingTrack = false))
+    }
+
+    @Test
+    fun `a matching track stops the search`() {
+        assertFalse(SubtitlePolicy.needsRemote(audioLang = "eng", subtitleLang = "zh", hasMatchingTrack = true))
+    }
+
+    @Test
+    fun `subtitles off stops the search`() {
+        assertFalse(SubtitlePolicy.needsRemote(audioLang = "eng", subtitleLang = LangPrefs.NONE, hasMatchingTrack = false))
+        assertFalse(SubtitlePolicy.needsRemote(audioLang = "eng", subtitleLang = "", hasMatchingTrack = false))
+    }
+
+    @Test
+    fun `unknown audio language counts as foreign`() {
+        assertTrue(SubtitlePolicy.needsRemote(audioLang = null, subtitleLang = "zh", hasMatchingTrack = false))
+        assertTrue(SubtitlePolicy.needsRemote(audioLang = "und", subtitleLang = "zh", hasMatchingTrack = false))
+    }
 }
