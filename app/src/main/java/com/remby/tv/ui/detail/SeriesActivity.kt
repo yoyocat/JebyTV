@@ -20,8 +20,8 @@ import com.remby.tv.ui.common.displayProfile
 import com.remby.tv.ui.common.dp
 import com.remby.tv.ui.common.doOnceAfterLayout
 import com.remby.tv.ui.common.hide
-import com.remby.tv.ui.common.setCardSize
 import com.remby.tv.ui.common.setScaledTextSize
+import com.remby.tv.ui.common.setWidthDp
 import com.remby.tv.ui.common.show
 import com.remby.tv.ui.common.tvFocusScale
 import com.remby.tv.ui.player.PlayerActivity
@@ -65,6 +65,7 @@ class SeriesActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private lateinit var ivPoster: ImageView
+    private lateinit var posterColumn: ViewGroup
     private lateinit var tvTitle: TextView
     private lateinit var tvMeta: TextView
     private lateinit var tvOverview: TextView
@@ -101,6 +102,7 @@ class SeriesActivity : Activity() {
         }
 
         ivPoster = findViewById(R.id.ivPoster)
+        posterColumn = findViewById(R.id.llPosterColumn)
         tvTitle = findViewById(R.id.tvTitle)
         tvMeta = findViewById(R.id.tvMeta)
         tvOverview = findViewById(R.id.tvOverview)
@@ -111,7 +113,7 @@ class SeriesActivity : Activity() {
         tvStatus = findViewById(R.id.tvStatus)
 
         val scale = displayProfile().scale
-        ivPoster.setCardSize(270, 405, scale)
+        ivPoster.setWidthDp(270, scale)
         tvTitle.setScaledTextSize(30f, scale)
         tvMeta.setScaledTextSize(19f, scale)
         tvOverview.setScaledTextSize(18f, scale)
@@ -134,6 +136,7 @@ class SeriesActivity : Activity() {
 
         bindStub()
         btnPlay.doOnceAfterLayout { if (!btnPlay.isFocused) btnPlay.requestFocus() }
+        rvEpisodes.doOnceAfterLayout { alignGridRows() }
         load()
     }
 
@@ -160,6 +163,33 @@ class SeriesActivity : Activity() {
         val used = dp(72) + dp((270 * scale).toInt()) + dp((40 * scale).toInt())
         val available = resources.displayMetrics.widthPixels - used
         return (available / cell).coerceIn(3, 16)
+    }
+
+    private fun alignGridRows() {
+        val wrapper = rvEpisodes.parent as? ViewGroup ?: return
+        if (wrapper.height <= 0) return
+        val wrapperLp = wrapper.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val first = rvEpisodes.getChildAt(0)
+        val pitch = if (first != null) {
+            val lp = first.layoutParams as? ViewGroup.MarginLayoutParams
+            first.height + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+        } else {
+            dp(72)
+        }
+        if (pitch <= 0) return
+        val content = wrapper.height - rvEpisodes.paddingTop - rvEpisodes.paddingBottom
+        if (content < pitch) return
+        val slack = content % pitch
+        if (slack > 0) {
+            wrapperLp.bottomMargin += slack
+            wrapper.layoutParams = wrapperLp
+        }
+        val columnLp = posterColumn.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val target = wrapperLp.bottomMargin + rvEpisodes.paddingBottom
+        if (columnLp.bottomMargin != target) {
+            columnLp.bottomMargin = target
+            posterColumn.layoutParams = columnLp
+        }
     }
 
     private fun bindStub() {
@@ -230,7 +260,10 @@ class SeriesActivity : Activity() {
             tvEpisodeLabel.text = getString(R.string.detail_episode_count, list.size)
             tvEpisodeLabel.show()
             refreshPlayButton()
-            scrollToStart()
+            rvEpisodes.doOnceAfterLayout {
+                alignGridRows()
+                scrollToStart()
+            }
             if (returnFocusId != null) rvEpisodes.doOnceAfterLayout { restoreEpisodeFocus() }
         }
     }
