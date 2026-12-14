@@ -30,20 +30,9 @@
 ## 界面一览
 
 <p align="center">
-  <img src="docs/assets/home.jpg" alt="首页：继续观看与最近添加" width="560"><br>
+  <img src="docs/assets/home.webp" alt="首页：继续观看与最近添加" width="560"><br>
   <sub>首页：继续观看、最近添加、媒体库标签</sub>
 </p>
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/library-grid.jpg" alt="媒体库网格" width="480"><br><sub>媒体库网格 · 排序 / 筛选</sub></td>
-    <td align="center"><img src="docs/assets/detail.jpg" alt="详情页" width="480"><br><sub>详情页 · 一个主按钮，其余自动</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/source-picker.jpg" alt="片源选择" width="480"><br><sub>需要时可选片源，默认自动</sub></td>
-    <td align="center"><img src="docs/assets/player-controls.jpg" alt="播放器控制条" width="480"><br><sub>播放器 · 进度条与播放控制</sub></td>
-  </tr>
-</table>
 
 ---
 
@@ -56,6 +45,14 @@
 - **进度与连播**：观看进度与服务端实时同步，支持自动连播和跳过片尾。
 - **大屏适配**：4K / 8K 布局自动适配，老电视也不卡。
 - **问题可查**：中文错误提示，播放失败有明确原因；设置里能看设备状态和失败记录。
+
+---
+
+## 首次使用
+
+1. 填写服务器地址、用户名、密码；或者用手机扫屏幕上的二维码填写（手机和电视需在同一局域网）。服务端类型自动探测，不用选。
+2. 如果服务端启用了设备白名单，把屏幕上显示的 **设备 ID** 发给管理员授权；未授权时会返回 `403 invalid device identity`。设备 ID 每台机器独立生成，首次登录失败时直接显示在提示里。
+3. 设置里可调整界面密度、选源策略、海报清晰度、字幕策略、自动连播、跳过片尾、顶部标签、默认音轨/字幕语言和 DeviceId。高级选项都在二级菜单，首页保持极简。
 
 ---
 
@@ -119,15 +116,6 @@ gradle assembleRelease -x :app:lintVitalRelease
 ```
 
 产物：`app/build/outputs/apk/release/app-armeabi-v7a-release.apk`，已签名。
-
----
-
-## 首次使用
-
-1. 在电视上安装 APK 并打开。
-2. 填写服务器地址、用户名、密码；或者用手机扫屏幕上的二维码填写（手机和电视需在同一局域网）。服务端类型会自动探测，不用选。
-3. 如果服务端启用了设备白名单，把屏幕上显示的 **设备 ID** 发给服务器管理员授权；未授权时接口会返回 `403 invalid device identity`。设备 ID 每台机器独立生成（16 位十六进制），首次登录失败时会直接显示在提示里。
-4. 设置里可切换界面密度、选源策略、海报清晰度、字幕策略、自动连播、跳过片尾、顶部标签、默认音轨/字幕语言和 DeviceId。高级选项都收在二级菜单，首页保持极简。
 
 ---
 

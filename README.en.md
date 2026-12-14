@@ -30,20 +30,9 @@ Automatic source, audio track and subtitle selection — a few presses on the re
 ## Screenshots
 
 <p align="center">
-  <img src="docs/assets/home.jpg" alt="Home: continue watching and recently added" width="560"><br>
+  <img src="docs/assets/home.webp" alt="Home: continue watching and recently added" width="560"><br>
   <sub>Home: Continue Watching, Recently Added, library tabs</sub>
 </p>
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/library-grid.jpg" alt="Library grid" width="480"><br><sub>Library grid · sort / filter</sub></td>
-    <td align="center"><img src="docs/assets/detail.jpg" alt="Detail page" width="480"><br><sub>Detail · one primary button, everything else automatic</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/source-picker.jpg" alt="Source picker" width="480"><br><sub>Manual source picking when needed, automatic by default</sub></td>
-    <td align="center"><img src="docs/assets/player-controls.jpg" alt="Player controls" width="480"><br><sub>Player · seek bar and playback controls</sub></td>
-  </tr>
-</table>
 
 ---
 
@@ -56,6 +45,14 @@ Automatic source, audio track and subtitle selection — a few presses on the re
 - **Progress and episodes**: watch progress syncs with the server, with auto-play next episode and credits skipping.
 - **Big screens, old TVs**: the layout adapts to 4K / 8K panels while older sets stay smooth.
 - **Clear errors**: readable messages, a specific reason when playback fails, and device status plus failure records in Settings.
+
+---
+
+## First run
+
+1. Enter the server address, username and password; or scan the QR code on screen with a phone (phone and TV must be on the same LAN). The server type is detected automatically, so there is nothing to choose.
+2. If the server enforces a device whitelist, send the **Device ID** shown on screen to the administrator for authorization; unauthorized calls return `403 invalid device identity`. The Device ID is generated per machine and shown directly in the error on the first failed login.
+3. Settings cover interface density, source strategy, poster sharpness, subtitle strategy, auto-play next episode, credits skip, top tabs, default audio / subtitle language and DeviceId. Advanced options live in a submenu, keeping the home screen minimal.
 
 ---
 
@@ -119,15 +116,6 @@ gradle assembleRelease -x :app:lintVitalRelease
 ```
 
 Output: `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`, already signed.
-
----
-
-## First run
-
-1. Install the APK on the TV and open it.
-2. Enter the server address, username and password; or scan the QR code on screen with a phone (phone and TV must be on the same LAN). The server type is detected automatically, so there is nothing to choose.
-3. If the server enforces a device whitelist, send the **Device ID** shown on screen to the server administrator for authorization; unauthorized calls return `403 invalid device identity`. The Device ID is generated per machine (16 hex digits) and is shown directly in the error on the first failed login.
-4. Settings can switch interface density, source strategy, poster sharpness, subtitle strategy, auto-play next episode, credits skip, top tabs, default audio / subtitle language and DeviceId. Advanced options all live in a submenu, keeping the home screen minimal.
 
 ---
 
