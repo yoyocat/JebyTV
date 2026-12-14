@@ -1711,8 +1711,6 @@ class HomeActivity : Activity() {
 
         val remove = view.findViewById<TextView>(R.id.btnRemoveResume)
         val detail = view.findViewById<TextView>(R.id.btnResumeDetail)
-        remove.tvFocusScale(1.03f)
-        detail.tvFocusScale(1.03f)
         remove.setOnClickListener {
             dialog.dismiss()
             removeResume(item)
@@ -1723,7 +1721,7 @@ class HomeActivity : Activity() {
         }
 
         dialog.show()
-        remove.requestFocus()
+        remove.doOnceAfterLayout { if (!remove.isFocused) remove.requestFocusFromTouch() }
     }
 
     private fun resumeMeta(item: BaseItem): String {
