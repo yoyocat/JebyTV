@@ -89,48 +89,36 @@ The Pro tier in the diagram is not released yet. The Compose shell, libmpv engin
 
 ## Build and install
 
-You need JDK 17, Android SDK Platform 36, Build-Tools 36.0.0 and Gradle 8.14.8. No NDK is required; the FFmpeg libraries come from the nextlib AAR.
+You need JDK 17, Android SDK Platform 36, Build-Tools 36.0.0 and Gradle 8.14.8. No NDK is required; FFmpeg comes from the nextlib AAR.
 
 ```bash
-# run from the project root
 gradle assembleDebug
-
-# install on the TV (replace with your TV's address)
 adb connect <TV-IP>:5555
-adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+adb install -r app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
 ```
 
-> APKs are split by ABI: `app-arm64-v8a-debug.apk` and `app-armeabi-v7a-debug.apk`. 32-bit TVs such as the Xiaomi TV 4A need the latter; the wrong one fails with `INSTALL_FAILED_NO_MATCHING_ABIS`.
+APKs are split by ABI; 32-bit TVs such as the Xiaomi TV 4A need `armeabi-v7a`, and the wrong one fails with `INSTALL_FAILED_NO_MATCHING_ABIS`. In this workspace, run `. .\toolchain\env.ps1` in PowerShell first to load the local toolchain.
 
-You can also open the project root directly in Android Studio. This workspace ships a local toolchain that is not committed to the repo; in PowerShell, run this first:
-
-```powershell
-. .\toolchain\env.ps1
-gradle assembleDebug
-```
-
-> Note: `android.builder.sdkDownload=false` and `buildToolsVersion = "36.0.0"` in `gradle.properties` are required, added after hitting real build failures. Do not remove them.
-
-**On the server address**: the public build prefills no server; `DEFAULT_SERVER` is empty and the user scans or types it. For a private deployment where you want to skip that step, change the `buildConfigField("String", "DEFAULT_SERVER", ...)` line in `app/build.gradle.kts`. That is the only place; never hardcode the address in Kotlin.
+The public build prefills no server address. Private deployments can preset it at `DEFAULT_SERVER` in `app/build.gradle.kts`; never hardcode it in Kotlin.
 
 ---
 
 ## Automatic releases
 
-Pushing a `v*` tag (for example `git tag v0.3.0 && git push origin v0.3.0`) triggers GitHub Actions: it installs the same toolchain versions as a local build, builds the release variant, runs unit tests, signs the APKs and creates a GitHub Release with `JebyTV-<tag>-armeabi-v7a.apk`, `JebyTV-<tag>-arm64-v8a.apk` and `SHA256SUMS.txt`. It can also be started manually from the Actions page with an existing tag to publish; leave it empty and a `manual-*` tag is created from the current commit.
+Pushing a `v*` tag (for example `git tag v0.3.0 && git push origin v0.3.0`) triggers GitHub Actions: build, test, sign, and create a Release with both ABI APKs and `SHA256SUMS.txt`. It can also be started manually from the Actions page. 32-bit TVs take the `armeabi-v7a` APK.
 
-32-bit TVs (the Xiaomi TV 4A) take the `armeabi-v7a` APK. There is exactly one release keystore: `signing/jeby-release.p12` locally, with the password in `signing/keystore.properties` in the same directory (the whole `signing/` directory is gitignored). CI reads the same key from four secrets: `SIGNING_KEYSTORE_BASE64` (the output of `base64 -w0 signing/jeby-release.p12`), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`. Missing any one of them fails the workflow rather than falling back to a debug signature. Local builds and CI share the same key, which is what lets `adb install -r` upgrade in place without losing settings or login state.
+Local builds and CI share one release keystore (`signing/` is gitignored), which is what lets `adb install -r` upgrade in place without losing settings or login state. CI fails rather than falling back to a debug signature if any signing secret is missing.
 
-> Back up `signing/` separately. Once the keystore is lost, the TV can never install another update; the only way out is uninstall and reinstall.
+> Back up `signing/` separately. Once the keystore is lost, the only way out is uninstall and reinstall.
 
-To produce an installable release build locally (without going through CI):
+Local release build:
 
 ```powershell
 . .\toolchain\env.ps1
 gradle assembleRelease -x :app:lintVitalRelease
 ```
 
-The output is at `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`, already signed, ready for `adb install -r`.
+Output: `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`, already signed.
 
 ---
 
@@ -180,10 +168,6 @@ JebyTV/
 
 - Supports Android 6.0 / API 23 and newer, 32-bit and 64-bit; verified on a Xiaomi TV 4A, though other old devices still need their codec combinations and memory parameters revalidated.
 - Compatible with common Emby / Jellyfin deployments, but playback paths, image parameters and search limits differ by server version, so not every instance is guaranteed to behave the same.
-- With no server-side transcoding, 4K or >20 Mbps sources can still stutter.
-- The Compose shell, libmpv engine and HDR / audio passthrough details have not shipped; there is one free build today.
-- The UI copy is Chinese only.
-- Screenshots come from a real library and are for illustrating the interface only.
 
 ---
 

@@ -89,48 +89,36 @@
 
 ## 构建与安装
 
-需要 JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Gradle 8.14.8。工程不需要 NDK，FFmpeg 动态库来自 nextlib AAR。
+需要 JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Gradle 8.14.8，不需要 NDK（FFmpeg 来自 nextlib AAR）。
 
 ```bash
-# 在工程根目录执行
 gradle assembleDebug
-
-# 安装到电视（把地址换成你的电视）
 adb connect <电视IP>:5555
-adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+adb install -r app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
 ```
 
-> APK 按 ABI 拆成两个：`app-arm64-v8a-debug.apk` 与 `app-armeabi-v7a-debug.apk`。小米电视 4A 这类 32 位设备要装后者，装错会提示 `INSTALL_FAILED_NO_MATCHING_ABIS`。
+APK 按 ABI 拆两个；小米电视 4A 等 32 位设备装 `armeabi-v7a`，装错报 `INSTALL_FAILED_NO_MATCHING_ABIS`。本工作区的本地工具链需先在 PowerShell 执行 `. .\toolchain\env.ps1`。
 
-也可以用 Android Studio 直接打开工程根目录。本工作区附带一套未提交到版本库的本地工具链；在 PowerShell 中先执行：
-
-```powershell
-. .\toolchain\env.ps1
-gradle assembleDebug
-```
-
-> 注意：`gradle.properties` 中的 `android.builder.sdkDownload=false` 和 `buildToolsVersion = "36.0.0"` 是实测踩坑后的必要配置，不要删。
-
-**关于服务器地址**：公开版不预填任何服务器，`DEFAULT_SERVER` 为空，由用户扫码或手输。如果是自家部署、想省掉这一步，改 `app/build.gradle.kts` 里的 `buildConfigField("String", "DEFAULT_SERVER", ...)` 即可，只此一处，不要在 Kotlin 代码里写死地址。
+公开版不预填服务器地址；自建部署可在 `app/build.gradle.kts` 的 `DEFAULT_SERVER` 处预置，不要在 Kotlin 代码里写死。
 
 ---
 
 ## 自动发布
 
-推送 `v*` 标签（例如 `git tag v0.3.0 && git push origin v0.3.0`）会触发 GitHub Actions：安装本地构建同版本的工具链，构建 release 版并跑单元测试，签名后创建 GitHub Release，附上 `JebyTV-<标签>-armeabi-v7a.apk`、`JebyTV-<标签>-arm64-v8a.apk` 和 `SHA256SUMS.txt`。也可以在 Actions 页面手动触发，可填写要发布的已有标签；留空则以当前提交创建一个 `manual-*` 标签。
+推送 `v*` 标签（如 `git tag v0.3.0 && git push origin v0.3.0`）触发 GitHub Actions：构建、跑测试、签名并创建 Release，附上两个 ABI 的 APK 和 `SHA256SUMS.txt`。也可以在 Actions 页面手动触发。32 位电视装 `armeabi-v7a` 那个。
 
-32 位电视（小米电视 4A）装带 `armeabi-v7a` 的那个 APK。签名只用一把 release keystore：本机放在 `signing/jeby-release.p12`，口令在同目录 `keystore.properties`（整个 `signing/` 都不进版本库）。CI 从四个 Secrets 取同一把钥匙：`SIGNING_KEYSTORE_BASE64`（`base64 -w0 signing/jeby-release.p12` 的结果）、`SIGNING_STORE_PASSWORD`、`SIGNING_KEY_ALIAS`、`SIGNING_KEY_PASSWORD`；四个缺一个流水线就报错退出，不会退回去用 debug 签名。本机与 CI 同签名，`adb install -r` 才能覆盖安装、不丢设置和登录状态。
+本机和 CI 用同一把 release keystore（`signing/` 不进版本库），所以 `adb install -r` 能覆盖安装、不丢设置和登录状态。CI 缺任一签名 Secret 就报错退出，不会退回 debug 签名。
 
-> `signing/` 要单独备份。keystore 一旦丢失，电视上已装的版本就再也装不上新包，只能卸载重装。
+> 单独备份 `signing/`。keystore 丢了就只能卸载重装。
 
-本机要出可安装的 release 包（不经过 CI）：
+本机出 release 包：
 
 ```powershell
 . .\toolchain\env.ps1
 gradle assembleRelease -x :app:lintVitalRelease
 ```
 
-产物在 `app/build/outputs/apk/release/app-armeabi-v7a-release.apk`，已签名，直接 `adb install -r` 即可。
+产物：`app/build/outputs/apk/release/app-armeabi-v7a-release.apk`，已签名。
 
 ---
 
@@ -180,10 +168,6 @@ JebyTV/
 
 - 支持 Android 6.0 / API 23 起，32 位与 64 位；小米电视 4A 上实测过，其它老设备仍需重新验证解码组合和内存参数。
 - 兼容常见 Emby / Jellyfin 部署，但服务端的播放路径、图片参数、搜索上限等细节因版本而异，不能保证所有实例行为一致。
-- 服务端不转码，4K 或高于 20 Mbps 的片源仍可能卡顿。
-- Compose 外壳、libmpv 引擎、HDR / 音频直通细项尚未发布，当前只有一个免费包。
-- 当前界面文案是中文。
-- README 中的截图来自真实片库，仅用于展示界面。
 
 ---
 
