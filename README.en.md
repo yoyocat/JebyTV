@@ -49,17 +49,13 @@ Automatic source, audio track and subtitle selection — a few presses on the re
 
 ## Key features
 
-- **Two backends**: detects Emby / Jellyfin at startup; endpoints, authentication, image parameters and direct-stream URLs are described by `ServerProfile`, and everything above depends only on the `MediaServer` interface.
-- **Phone QR input**: the login and search screens start a short-lived service on the LAN; scan the QR code with a phone to fill in credentials or a title, so nobody types with the remote. The service lives only on those screens, and the URL carries a random token.
-- **Dynamic library tabs**: tabs come from `/Users/{uid}/Views`. Libraries added or renamed on the server appear after a refresh; unused ones can be hidden in settings.
-- **Automatic source picking**: scores by codec, resolution, bit depth, audio track, bitrate, container and direct-play support; Chinese audio is preferred, and sources with unknown stream information drop straight to the bottom. Settings offer Balanced / Quality First / Speed First.
-- **Automatic decoder fallback**: hardware first (`EXTENSION_RENDERER_MODE_ON`), then FFmpeg software decoding, then the next source; no "choose a decoder" dialog at any point.
-- **Progress sync**: reports on start, pause, seek and stop instead of polling on a timer. The detail page refreshes progress on return.
-- **Next episode and credits skip**: after an episode ends, "Play next episode" sits next to the play button on the detail page; auto-play can be enabled in settings. Credits are skipped from chapter metadata when available, otherwise by the configured seconds (off / 15–120 s); both are adjustable from the player's top bar.
-- **Large-screen layout**: 4K and 8K panels are classified by dp width, so a low-density set that reports `density=1.0` gets larger cards and recomputed column counts instead of shrinking into a corner; posters are requested at a resolution that follows screen density, so 8K does not get a blurry upscale. Interface density can be overridden in settings.
-- **Diagnosable**: playback failures are classified as network / renderer / format / audio output; Settings shows device capabilities, runtime parameters, screen metrics, the active preset and recent failures.
-- **Adaptive performance**: probes memory and decoding capability at startup and picks cache and playback parameters on its own, with no configuration profile to choose.
-- **Chinese error messages**: unauthorized device, network timeout, wrong credentials and unplayable sources all get a clear message. No black screen, no crash.
+- **Works out of the box**: detects Emby / Jellyfin automatically and tunes itself to the TV, with nothing to configure.
+- **No typing on the remote**: scan a QR code with your phone to log in or search.
+- **Automatic source and decoder**: picks the best source by quality, audio track and bitrate, preferring Chinese audio; falls back from hardware to software decoding, then to the next source, with no dialogs.
+- **Library tabs**: follow the server automatically; hide the ones you don't use in Settings.
+- **Progress and episodes**: watch progress syncs with the server, with auto-play next episode and credits skipping.
+- **Big screens, old TVs**: the layout adapts to 4K / 8K panels while older sets stay smooth.
+- **Clear errors**: readable messages, a specific reason when playback fails, and device status plus failure records in Settings.
 
 ---
 
@@ -196,7 +192,5 @@ JebyTV/
 This is an independent third-party client, not affiliated with Emby or Jellyfin. Playback comes from [Media3](https://developer.android.com/media/media3), [nextlib-media3ext](https://github.com/anilbeesetti/nextlib) and FFmpeg.
 
 The code is released under **GNU GPL v3.0**; the full text is in [LICENSE](LICENSE). Copyright (C) 2026 yoyo.
-
-GPL is not a preference here; a dependency decides it: `nextlib-media3ext` is GPL-3.0, and it brings the bundled `libavcodec`, `libavformat`, `libass` and other native libraries with it. GPL-3.0 requires derivative works to be released under the same license, so this client cannot be MIT or Apache-2.0 on its own.
 
 If you redistribute an APK, ship the corresponding source with it; modified versions stay under GPL-3.0 as well. The remaining dependencies (AndroidX, Media3, OkHttp, Coil, ZXing) are all Apache-2.0 and compatible with GPL-3.0.
