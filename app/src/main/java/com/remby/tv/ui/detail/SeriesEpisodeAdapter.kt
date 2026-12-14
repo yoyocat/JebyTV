@@ -76,8 +76,8 @@ class SeriesEpisodeAdapter(
         private var itemId: String? = null
 
         init {
-            view.layoutParams.height = view.context.dp((84 * scale).toInt())
-            tvNumber.setScaledTextSize(18f, scale)
+            view.layoutParams.height = view.context.dp((64 * scale).toInt())
+            tvNumber.setScaledTextSize(16f, scale)
             view.tvFocusScale(1.04f) { hasFocus -> if (hasFocus) itemId?.let(onFocus) }
         }
 

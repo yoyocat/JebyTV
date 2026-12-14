@@ -54,16 +54,16 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
-                android:lineSpacingExtra="4dp"
-                android:maxLines="3"
-                android:paddingTop="14dp"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="5"
+                android:paddingTop="10dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="18sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="12dp"
                 android:clipChildren="false"
                 android:orientation="horizontal">
 
@@ -103,7 +103,7 @@
                 android:id="@+id/tvEpisodeLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="10dp"
                 android:textColor="@color/text_secondary"
                 android:textSize="17sp"
                 android:visibility="gone" />

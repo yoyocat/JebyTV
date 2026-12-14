@@ -156,10 +156,10 @@ class SeriesActivity : Activity() {
     }
 
     private fun gridSpan(scale: Float): Int {
-        val cell = dp((112 * scale).toInt()).coerceAtLeast(1)
+        val cell = dp((96 * scale).toInt()).coerceAtLeast(1)
         val used = dp(72) + dp((270 * scale).toInt()) + dp((40 * scale).toInt())
         val available = resources.displayMetrics.widthPixels - used
-        return (available / cell).coerceIn(3, 12)
+        return (available / cell).coerceIn(3, 16)
     }
 
     private fun bindStub() {
