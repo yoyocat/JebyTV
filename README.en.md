@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Emby%20%2B%20Jellyfin-4285F4" alt="Emby and Jellyfin">
   <img src="https://img.shields.io/badge/minSdk-23-34A853" alt="minSdk 23">
   <img src="https://img.shields.io/badge/ABI-32%20%2F%2064-F5C842" alt="32-bit and 64-bit ABIs">
-  <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?label=Downloads&color=0369A1&logo=github&logoColor=white" alt="Total downloads">
+  <img src="https://img.shields.io/github/downloads/yoyocat/JebyTV/total?label=Downloads&color=0369A1&logo=github&logoColor=white&v=2" alt="Total downloads">
 </p>
 
 <p align="center">
